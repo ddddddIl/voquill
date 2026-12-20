@@ -214,6 +214,30 @@ describe("updateOpenRouterProviderRouting", () => {
     });
   });
 
+  it("ignores explicit undefined values in object updates", async () => {
+    seedKey({
+      providerRouting: {
+        order: ["openai"],
+        allow_fallbacks: false,
+        data_collection: "allow",
+        zdr: true,
+      },
+    });
+
+    await updateOpenRouterProviderRouting(apiKeyId, {
+      allow_fallbacks: undefined,
+      data_collection: undefined,
+      zdr: undefined,
+    });
+
+    expect(currentConfig()?.providerRouting).toEqual({
+      order: ["openai"],
+      allow_fallbacks: false,
+      data_collection: "allow",
+      zdr: true,
+    });
+  });
+
   it("continues queued routing updates after a failure", async () => {
     seedKey();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

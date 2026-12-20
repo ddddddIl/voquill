@@ -170,6 +170,13 @@ export type OpenRouterProviderRoutingUpdate =
   | OpenRouterProviderRouting
   | ((current: OpenRouterProviderRouting) => OpenRouterProviderRouting);
 
+const stripUndefinedRouting = (
+  routing: OpenRouterProviderRouting,
+): OpenRouterProviderRouting =>
+  Object.fromEntries(
+    Object.entries(routing).filter(([, value]) => value !== undefined),
+  ) as OpenRouterProviderRouting;
+
 /**
  * Update the provider routing configuration for an OpenRouter API key.
  */
@@ -184,11 +191,13 @@ export const updateOpenRouterProviderRouting = async (
     const next =
       typeof routing === "function"
         ? routing(current)
-        : { ...current, ...routing };
+        : { ...current, ...stripUndefinedRouting(routing) };
 
     return {
       ...existingConfig,
-      providerRouting: normalizeOpenRouterProviderRouting(next),
+      providerRouting: normalizeOpenRouterProviderRouting(
+        stripUndefinedRouting(next),
+      ),
     };
   });
 };

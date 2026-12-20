@@ -5,6 +5,7 @@ import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import {
   Box,
+  Button,
   CircularProgress,
   Divider,
   IconButton,
@@ -21,7 +22,7 @@ import {
   OPENROUTER_FAVORITE_MODELS,
 } from "@voquill/voice-ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { Virtuoso } from "react-virtuoso";
 import {
   loadOpenRouterModels,
@@ -46,36 +47,78 @@ type ModelRowProps = {
   model: PickerModel;
   selected: boolean;
   isFavorite: boolean;
+  disabled: boolean;
   onSelect: () => void;
   onToggleFavorite: () => void;
 };
 
-// Types for unified list items
-type ListItem =
-  | { type: "header"; label: string; count: number }
+export type OpenRouterPickerListItem =
+  | { type: "header"; section: "favorites" | "all"; count: number }
   | { type: "model"; model: PickerModel; isFavorite: boolean }
   | { type: "divider" };
 
+export const getOpenRouterPickerItemKey = (
+  item: OpenRouterPickerListItem,
+): string => {
+  if (item.type === "header") {
+    return `header:${item.section}`;
+  }
+  if (item.type === "divider") {
+    return "divider";
+  }
+  return `model:${item.model.id}`;
+};
+
+export const resolveOpenRouterFavoriteIds = (
+  userFavorites: string[] | null | undefined,
+  isTranscription: boolean,
+): Set<string> => {
+  if (Array.isArray(userFavorites)) {
+    return new Set(userFavorites);
+  }
+  return isTranscription
+    ? new Set<string>([OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL])
+    : new Set<string>(OPENROUTER_FAVORITE_MODELS);
+};
+
 type TranscriptionModelsStatus = "idle" | "loading" | "success" | "error";
 
-const ModelRow = ({
+export const ModelRow = ({
   model,
   selected,
   isFavorite,
+  disabled,
   onSelect,
   onToggleFavorite,
 }: ModelRowProps) => {
   const [hovered, setHovered] = useState(false);
+  const intl = useIntl();
+
+  const handleToggleFavorite = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation();
+      if (!disabled) {
+        onToggleFavorite();
+      }
+    },
+    [disabled, onToggleFavorite],
+  );
 
   return (
     <Box
-      onClick={onSelect}
+      onClick={() => {
+        if (!disabled) {
+          onSelect();
+        }
+      }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      aria-disabled={disabled || undefined}
       sx={{
         px: 1.5,
         py: 1,
-        cursor: "pointer",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.5 : 1,
         display: "flex",
         alignItems: "center",
         gap: 1,
@@ -108,25 +151,32 @@ const ModelRow = ({
           </Typography>
         )}
       </Box>
-      {(hovered || isFavorite) && (
-        <IconButton
-          size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite();
-          }}
-          sx={{
-            p: 0.5,
-            color: isFavorite ? "warning.main" : "action.active",
-          }}
-        >
-          {isFavorite ? (
-            <StarIcon fontSize="small" />
-          ) : (
-            <StarBorderIcon fontSize="small" />
-          )}
-        </IconButton>
-      )}
+      <IconButton
+        size="small"
+        disabled={disabled}
+        aria-label={
+          isFavorite
+            ? intl.formatMessage({ defaultMessage: "Remove from favorites" })
+            : intl.formatMessage({ defaultMessage: "Add to favorites" })
+        }
+        aria-pressed={isFavorite}
+        onClick={handleToggleFavorite}
+        sx={{
+          p: 0.5,
+          color: isFavorite ? "warning.main" : "action.active",
+          opacity: hovered || isFavorite ? 1 : 0.45,
+          transition: "opacity 0.15s ease",
+          "&:hover, &:focus-visible": {
+            opacity: 1,
+          },
+        }}
+      >
+        {isFavorite ? (
+          <StarIcon fontSize="small" />
+        ) : (
+          <StarBorderIcon fontSize="small" />
+        )}
+      </IconButton>
       {selected && !hovered && !isFavorite && (
         <Typography variant="caption" color="primary.main" fontWeight={600}>
           <FormattedMessage defaultMessage="Selected" />
@@ -143,6 +193,7 @@ export const OpenRouterModelPicker = ({
   disabled = false,
   context = "post-processing",
 }: OpenRouterModelPickerProps) => {
+  const intl = useIntl();
   const isTranscription = context === "transcription";
   const [expanded, setExpanded] = useState(false);
   const [transcriptionModels, setTranscriptionModels] = useState<PickerModel[]>(
@@ -150,6 +201,7 @@ export const OpenRouterModelPicker = ({
   );
   const [transcriptionModelsStatus, setTranscriptionModelsStatus] =
     useState<TranscriptionModelsStatus>("idle");
+  const [transcriptionRetryToken, setTranscriptionRetryToken] = useState(0);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
   const requestIdRef = useRef(0);
   const keySignatureRef = useRef<string | null>(null);
@@ -174,7 +226,6 @@ export const OpenRouterModelPicker = ({
     : storeModelsStatus;
   const searchQuery = isTranscription ? localSearchQuery : storeSearchQuery;
 
-  // Get user favorites from the API key config
   const config = useAppStore(
     (state) => getRec(state.apiKeyById, apiKeyId)?.openRouterConfig ?? null,
   );
@@ -182,20 +233,11 @@ export const OpenRouterModelPicker = ({
     ? config?.favoriteTranscriptionModels
     : config?.favoriteModels;
 
-  // Use user's favorites if they've customized them, otherwise use defaults
-  // This allows users to remove default favorites by toggling them off
-  const allFavoriteIds = useMemo(() => {
-    if (userFavorites !== undefined) {
-      // User has customized favorites - use only their list
-      return new Set(userFavorites);
-    }
-    // No customization yet - use defaults
-    return isTranscription
-      ? new Set<string>([OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL])
-      : new Set<string>(OPENROUTER_FAVORITE_MODELS);
-  }, [userFavorites, isTranscription]);
+  const allFavoriteIds = useMemo(
+    () => resolveOpenRouterFavoriteIds(userFavorites, isTranscription),
+    [userFavorites, isTranscription],
+  );
 
-  // Filter models based on search query
   const filteredModels = useMemo(() => {
     if (!searchQuery.trim()) {
       return models;
@@ -208,7 +250,6 @@ export const OpenRouterModelPicker = ({
     );
   }, [models, searchQuery]);
 
-  // Split into favorites and non-favorites
   const favoriteModels = useMemo(() => {
     return filteredModels.filter((m) => allFavoriteIds.has(m.id));
   }, [filteredModels, allFavoriteIds]);
@@ -217,14 +258,13 @@ export const OpenRouterModelPicker = ({
     return filteredModels.filter((m) => !allFavoriteIds.has(m.id));
   }, [filteredModels, allFavoriteIds]);
 
-  // Build unified list items for single scrollable list
-  const listItems = useMemo((): ListItem[] => {
-    const items: ListItem[] = [];
+  const listItems = useMemo((): OpenRouterPickerListItem[] => {
+    const items: OpenRouterPickerListItem[] = [];
 
     if (favoriteModels.length > 0) {
       items.push({
         type: "header",
-        label: "Favorites",
+        section: "favorites",
         count: favoriteModels.length,
       });
       favoriteModels.forEach((model) => {
@@ -235,7 +275,7 @@ export const OpenRouterModelPicker = ({
 
     items.push({
       type: "header",
-      label: "All Models",
+      section: "all",
       count: otherModels.length,
     });
     otherModels.forEach((model) => {
@@ -245,17 +285,15 @@ export const OpenRouterModelPicker = ({
     return items;
   }, [favoriteModels, otherModels]);
 
-  // Get selected model name for collapsed display
   const selectedModelData = useMemo(() => {
     return models.find((m) => m.id === selectedModel);
   }, [models, selectedModel]);
 
-  // Load models when expanded for the first time
   useEffect(() => {
     if (!isTranscription && expanded && storeModelsStatus === "idle") {
-      void loadOpenRouterModels();
+      void loadOpenRouterModels(apiKeyId);
     }
-  }, [isTranscription, expanded, storeModelsStatus]);
+  }, [isTranscription, expanded, apiKeyId, storeModelsStatus]);
 
   useEffect(() => {
     if (!isTranscription) {
@@ -297,7 +335,13 @@ export const OpenRouterModelPicker = ({
     return () => {
       cancelled = true;
     };
-  }, [isTranscription, expanded, apiKeyId, apiKeyFull]);
+  }, [
+    isTranscription,
+    expanded,
+    apiKeyId,
+    apiKeyFull,
+    transcriptionRetryToken,
+  ]);
 
   const handleExpand = useCallback(() => {
     if (!disabled) {
@@ -316,34 +360,60 @@ export const OpenRouterModelPicker = ({
 
   const handleModelSelect = useCallback(
     (modelId: string) => {
+      if (disabled) {
+        return;
+      }
       onModelSelect(modelId);
       handleCollapse();
     },
-    [onModelSelect, handleCollapse],
+    [disabled, onModelSelect, handleCollapse],
   );
 
   const handleToggleFavorite = useCallback(
     (modelId: string) => {
+      if (disabled) {
+        return;
+      }
       void toggleOpenRouterFavoriteModel(apiKeyId, modelId, context).catch(
         (error) =>
           console.error("Failed to toggle OpenRouter favorite:", error),
       );
     },
-    [apiKeyId, context],
+    [apiKeyId, context, disabled],
   );
 
   const handleSearchChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
+      if (disabled) {
+        return;
+      }
       if (isTranscription) {
         setLocalSearchQuery(event.target.value);
       } else {
         setOpenRouterSearchQuery(event.target.value);
       }
     },
-    [isTranscription],
+    [disabled, isTranscription],
   );
 
-  // Collapsed state - looks like a Select
+  const handleRetryModels = useCallback(() => {
+    if (disabled) {
+      return;
+    }
+    if (isTranscription) {
+      loadedKeySignatureRef.current = null;
+      setTranscriptionRetryToken((value) => value + 1);
+      return;
+    }
+    void loadOpenRouterModels(apiKeyId, true);
+  }, [apiKeyId, disabled, isTranscription]);
+
+  const computeItemKey = useCallback(
+    (_index: number, item: OpenRouterPickerListItem) =>
+      getOpenRouterPickerItemKey(item),
+    [],
+  );
+
   if (!expanded) {
     return (
       <Paper
@@ -377,7 +447,6 @@ export const OpenRouterModelPicker = ({
     );
   }
 
-  // Expanded state - search + list
   return (
     <Paper
       variant="outlined"
@@ -385,14 +454,16 @@ export const OpenRouterModelPicker = ({
         overflow: "hidden",
       }}
     >
-      {/* Header with search */}
       <Box sx={{ p: 1.5, borderBottom: 1, borderColor: "divider" }}>
         <TextField
           fullWidth
           size="small"
-          placeholder="Search models..."
+          placeholder={intl.formatMessage({
+            defaultMessage: "Search models...",
+          })}
           value={searchQuery}
           onChange={handleSearchChange}
+          disabled={disabled}
           autoFocus
           InputProps={{
             startAdornment: (
@@ -411,7 +482,6 @@ export const OpenRouterModelPicker = ({
         />
       </Box>
 
-      {/* Loading state */}
       {modelsStatus === "loading" && (
         <Stack spacing={1} alignItems="center" sx={{ py: 4 }}>
           <CircularProgress size={24} />
@@ -421,22 +491,29 @@ export const OpenRouterModelPicker = ({
         </Stack>
       )}
 
-      {/* Error state */}
       {modelsStatus === "error" && (
         <Stack spacing={1} alignItems="center" sx={{ py: 4 }}>
           <Typography variant="body2" color="error">
             <FormattedMessage defaultMessage="Failed to load models" />
           </Typography>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={handleRetryModels}
+            disabled={disabled}
+          >
+            <FormattedMessage defaultMessage="Retry" />
+          </Button>
         </Stack>
       )}
 
-      {/* Models list - single scrollable container */}
       {modelsStatus === "success" && (
         <Box sx={{ height: 320 }}>
           {listItems.length > 1 ? (
             <Virtuoso
               style={{ height: "100%" }}
               data={listItems}
+              computeItemKey={computeItemKey}
               itemContent={(_index, item) => {
                 if (item.type === "header") {
                   return (
@@ -446,7 +523,11 @@ export const OpenRouterModelPicker = ({
                         color="text.secondary"
                         fontWeight={600}
                       >
-                        {item.label}
+                        {item.section === "favorites" ? (
+                          <FormattedMessage defaultMessage="Favorites" />
+                        ) : (
+                          <FormattedMessage defaultMessage="All Models" />
+                        )}
                         <Typography
                           component="span"
                           variant="caption"
@@ -467,6 +548,7 @@ export const OpenRouterModelPicker = ({
                     model={item.model}
                     selected={selectedModel === item.model.id}
                     isFavorite={item.isFavorite}
+                    disabled={disabled}
                     onSelect={() => handleModelSelect(item.model.id)}
                     onToggleFavorite={() => handleToggleFavorite(item.model.id)}
                   />
