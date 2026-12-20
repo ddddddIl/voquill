@@ -3,6 +3,7 @@ import { openrouterFetchProviders } from "@voquill/voice-ai";
 import { getRec } from "@voquill/utilities";
 import { getAppState, produceAppState } from "../store";
 import { getOpenRouterRepo } from "../repos/openrouter.repo";
+import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import { updateApiKey } from "./api-key.actions";
 
 /**
@@ -103,7 +104,7 @@ export const updateOpenRouterProviderRouting = async (
   const existingConfig = apiKey.openRouterConfig ?? {};
   const newConfig: OpenRouterConfig = {
     ...existingConfig,
-    providerRouting: routing,
+    providerRouting: normalizeOpenRouterProviderRouting(routing),
   };
 
   await updateApiKey({

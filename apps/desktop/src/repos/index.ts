@@ -8,6 +8,7 @@ import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import { getLogger } from "../utils/log.utils";
 import { OLLAMA_DEFAULT_URL } from "../utils/ollama.utils";
 import { buildOpenAICompatibleUrl } from "../utils/openai-compatible.utils";
+import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import {
   GenerativePrefs,
   getAgentModePrefs,
@@ -322,7 +323,9 @@ const getGenTextRepoInternal = ({
       // Get OpenRouter-specific config from the API key
       const apiKey = getRec(state.apiKeyById, prefs.apiKeyId);
       const config = apiKey?.openRouterConfig;
-      const providerRouting = config?.providerRouting ?? undefined;
+      const providerRouting = normalizeOpenRouterProviderRouting(
+        config?.providerRouting,
+      );
       getLogger().verbose(
         `Configuring OpenRouter repo with providerRouting=${providerRouting}`,
       );
@@ -525,9 +528,15 @@ export const getTranscribeAudioRepo = (
         prefs.transcriptionModel,
       );
     } else if (prefs.provider === "openrouter") {
+      const state = getAppState();
+      const apiKeyRecord = getRec(state.apiKeyById, prefs.apiKeyId);
+      const providerRouting = normalizeOpenRouterProviderRouting(
+        apiKeyRecord?.openRouterConfig?.providerRouting,
+      );
       repo = new OpenRouterTranscribeAudioRepo(
         prefs.apiKeyValue,
         prefs.transcriptionModel,
+        providerRouting,
       );
     } else {
       // Never fall back to another provider with the user's audio.

@@ -19,8 +19,9 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import { OpenRouterProviderRouting as ProviderRoutingType } from "@voquill/types";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { OpenRouterProviderRouting as ProviderRoutingType } from "@voquill/types";
+import { getRec } from "@voquill/utilities";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import {
   getOpenRouterConfigForKey,
@@ -40,6 +41,8 @@ export const OpenRouterProviderRouting = ({
 }: OpenRouterProviderRoutingProps) => {
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const controlsDisabled = disabled || saving;
 
   // Get providers from state
   const providers = useAppStore((state) => state.settings.openRouterProviders);
@@ -54,13 +57,17 @@ export const OpenRouterProviderRouting = ({
     }
   }, [expanded, providersStatus]);
 
-  // Get current config
-  const config = getOpenRouterConfigForKey(apiKeyId);
-  const routing = config?.providerRouting ?? {};
+  const routing: ProviderRoutingType =
+    useAppStore(
+      (state) =>
+        getRec(state.apiKeyById, apiKeyId)?.openRouterConfig?.providerRouting ??
+        null,
+    ) ?? {};
 
   const providerOrder = routing.order ?? [];
   const allowFallbacks = routing.allow_fallbacks ?? true;
-  const dataCollection = routing.data_collection ?? "allow";
+  const dataCollection = routing.data_collection ?? "deny";
+  const zdr = routing.zdr ?? false;
 
   // Available providers not yet in the order list
   const availableToAdd = useMemo(() => {
@@ -89,82 +96,116 @@ export const OpenRouterProviderRouting = ({
   }, [providerOrder, getProviderName]);
 
   const handleToggleExpand = useCallback(() => {
-    if (!disabled) {
+    if (!controlsDisabled) {
       setExpanded((prev) => !prev);
     }
-  }, [disabled]);
+  }, [controlsDisabled]);
 
   const saveRouting = useCallback(
-    async (newRouting: ProviderRoutingType) => {
+    async (
+      getNextRouting: (current: ProviderRoutingType) => ProviderRoutingType,
+    ) => {
+      if (disabled || savingRef.current) {
+        return;
+      }
+      savingRef.current = true;
       setSaving(true);
       try {
-        await updateOpenRouterProviderRouting(apiKeyId, newRouting);
+        const current =
+          getOpenRouterConfigForKey(apiKeyId)?.providerRouting ?? {};
+        await updateOpenRouterProviderRouting(
+          apiKeyId,
+          getNextRouting(current),
+        );
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     },
-    [apiKeyId],
+    [apiKeyId, disabled],
   );
 
   const handleAddProvider = useCallback(
     (provider: string) => {
-      const newOrder = [...providerOrder, provider];
-      void saveRouting({
-        ...routing,
-        order: newOrder,
+      if (controlsDisabled) return;
+      void saveRouting((current) => {
+        const order = current.order ?? [];
+        if (order.includes(provider)) {
+          return current;
+        }
+        return {
+          ...current,
+          order: [...order, provider],
+        };
       });
     },
-    [providerOrder, routing, saveRouting],
+    [controlsDisabled, saveRouting],
   );
 
   const handleRemoveProvider = useCallback(
     (index: number) => {
-      const newOrder = providerOrder.filter((_, i) => i !== index);
-      void saveRouting({
-        ...routing,
-        order: newOrder.length > 0 ? newOrder : undefined,
+      if (controlsDisabled) return;
+      void saveRouting((current) => {
+        const order = (current.order ?? []).filter((_, i) => i !== index);
+        return {
+          ...current,
+          order: order.length > 0 ? order : undefined,
+        };
       });
     },
-    [providerOrder, routing, saveRouting],
+    [controlsDisabled, saveRouting],
   );
 
   const handleMoveProvider = useCallback(
     (index: number, direction: "up" | "down") => {
-      const newOrder = [...providerOrder];
-      const newIndex = direction === "up" ? index - 1 : index + 1;
-      if (newIndex < 0 || newIndex >= newOrder.length) {
-        return;
-      }
-      [newOrder[index], newOrder[newIndex]] = [
-        newOrder[newIndex],
-        newOrder[index],
-      ];
-      void saveRouting({
-        ...routing,
-        order: newOrder,
+      if (controlsDisabled) return;
+      void saveRouting((current) => {
+        const order = [...(current.order ?? [])];
+        const newIndex = direction === "up" ? index - 1 : index + 1;
+        if (newIndex < 0 || newIndex >= order.length) {
+          return current;
+        }
+        [order[index], order[newIndex]] = [order[newIndex], order[index]];
+        return {
+          ...current,
+          order,
+        };
       });
     },
-    [providerOrder, routing, saveRouting],
+    [controlsDisabled, saveRouting],
   );
 
   const handleFallbacksChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      void saveRouting({
-        ...routing,
+      if (controlsDisabled) return;
+      void saveRouting((current) => ({
+        ...current,
         allow_fallbacks: event.target.checked,
-      });
+      }));
     },
-    [routing, saveRouting],
+    [controlsDisabled, saveRouting],
   );
 
   const handleDataCollectionChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      void saveRouting({
-        ...routing,
+      if (controlsDisabled) return;
+      void saveRouting((current) => ({
+        ...current,
         data_collection: event.target.value as "allow" | "deny",
-      });
+      }));
     },
-    [routing, saveRouting],
+    [controlsDisabled, saveRouting],
+  );
+
+  const handleZdrChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      if (controlsDisabled) return;
+      void saveRouting((current) => ({
+        ...current,
+        zdr: event.target.checked,
+      }));
+    },
+    [controlsDisabled, saveRouting],
   );
 
   return (
@@ -176,12 +217,12 @@ export const OpenRouterProviderRouting = ({
           display: "flex",
           alignItems: "center",
           gap: 1,
-          cursor: disabled ? "default" : "pointer",
-          opacity: disabled ? 0.5 : 1,
+          cursor: controlsDisabled ? "default" : "pointer",
+          opacity: controlsDisabled ? 0.5 : 1,
           py: 0.5,
           "&:hover": {
             "& .expand-icon": {
-              color: disabled ? "action.disabled" : "text.primary",
+              color: controlsDisabled ? "action.disabled" : "text.primary",
             },
           },
         }}
@@ -217,7 +258,6 @@ export const OpenRouterProviderRouting = ({
             mt: 1,
             p: 2,
             opacity: saving ? 0.7 : 1,
-            pointerEvents: saving ? "none" : "auto",
           }}
         >
           <Stack spacing={2.5}>
@@ -251,7 +291,7 @@ export const OpenRouterProviderRouting = ({
                       <Stack direction="row" spacing={0.25}>
                         <IconButton
                           size="small"
-                          disabled={index === 0}
+                          disabled={controlsDisabled || index === 0}
                           onClick={() => handleMoveProvider(index, "up")}
                           sx={{ p: 0.25 }}
                         >
@@ -259,7 +299,10 @@ export const OpenRouterProviderRouting = ({
                         </IconButton>
                         <IconButton
                           size="small"
-                          disabled={index === providerOrder.length - 1}
+                          disabled={
+                            controlsDisabled ||
+                            index === providerOrder.length - 1
+                          }
                           onClick={() => handleMoveProvider(index, "down")}
                           sx={{ p: 0.25 }}
                         >
@@ -271,6 +314,7 @@ export const OpenRouterProviderRouting = ({
                       </Typography>
                       <IconButton
                         size="small"
+                        disabled={controlsDisabled}
                         onClick={() => handleRemoveProvider(index)}
                         sx={{ p: 0.25 }}
                       >
@@ -290,6 +334,7 @@ export const OpenRouterProviderRouting = ({
                     labelId="add-provider-label"
                     value=""
                     label={<FormattedMessage defaultMessage="Add provider" />}
+                    disabled={controlsDisabled}
                     onChange={(e) => handleAddProvider(e.target.value)}
                     startAdornment={
                       <AddIcon fontSize="small" sx={{ mr: 0.5 }} />
@@ -308,10 +353,12 @@ export const OpenRouterProviderRouting = ({
             {/* Allow Fallbacks */}
             <Box>
               <FormControlLabel
+                disabled={controlsDisabled}
                 control={
                   <Checkbox
                     checked={allowFallbacks}
                     onChange={handleFallbacksChange}
+                    disabled={controlsDisabled}
                     size="small"
                   />
                 }
@@ -322,6 +369,32 @@ export const OpenRouterProviderRouting = ({
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       <FormattedMessage defaultMessage="Use other providers if preferred ones are unavailable" />
+                    </Typography>
+                  </Box>
+                }
+                sx={{ alignItems: "flex-start", ml: 0 }}
+              />
+            </Box>
+
+            {/* Zero Data Retention */}
+            <Box>
+              <FormControlLabel
+                disabled={controlsDisabled}
+                control={
+                  <Checkbox
+                    checked={zdr}
+                    onChange={handleZdrChange}
+                    disabled={controlsDisabled}
+                    size="small"
+                  />
+                }
+                label={
+                  <Box>
+                    <Typography variant="body2">
+                      <FormattedMessage defaultMessage="Zero Data Retention (ZDR)" />
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      <FormattedMessage defaultMessage="Only use providers that do not retain data" />
                     </Typography>
                   </Box>
                 }
@@ -340,7 +413,8 @@ export const OpenRouterProviderRouting = ({
               >
                 <FormControlLabel
                   value="allow"
-                  control={<Radio size="small" />}
+                  disabled={controlsDisabled}
+                  control={<Radio size="small" disabled={controlsDisabled} />}
                   label={
                     <Box>
                       <Typography variant="body2">
@@ -355,7 +429,8 @@ export const OpenRouterProviderRouting = ({
                 />
                 <FormControlLabel
                   value="deny"
-                  control={<Radio size="small" />}
+                  disabled={controlsDisabled}
+                  control={<Radio size="small" disabled={controlsDisabled} />}
                   label={
                     <Box>
                       <Typography variant="body2">
