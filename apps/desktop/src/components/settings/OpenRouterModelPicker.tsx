@@ -15,12 +15,12 @@ import {
   Typography,
 } from "@mui/material";
 import { OpenRouterModel } from "@voquill/types";
+import { getRec } from "@voquill/utilities";
 import { OPENROUTER_FAVORITE_MODELS } from "@voquill/voice-ai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { Virtuoso } from "react-virtuoso";
 import {
-  getOpenRouterConfigForKey,
   loadOpenRouterModels,
   setOpenRouterSearchQuery,
   toggleOpenRouterFavoriteModel,
@@ -140,7 +140,9 @@ export const OpenRouterModelPicker = ({
   );
 
   // Get user favorites from the API key config
-  const config = getOpenRouterConfigForKey(apiKeyId);
+  const config = useAppStore(
+    (state) => getRec(state.apiKeyById, apiKeyId)?.openRouterConfig ?? null,
+  );
   const userFavorites = config?.favoriteModels;
 
   // Use user's favorites if they've customized them, otherwise use defaults
