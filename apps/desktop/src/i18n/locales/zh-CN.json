@@ -61,6 +61,7 @@
   "all_done_log_out_and_log_back_in_for_the_permissions_to_take": "全部完成！请注销后重新登录以使权限生效，然后重新打开 Voquill。",
   "allow": "允许",
   "allow_access": "允许访问",
+  "allow_data_collection": "允许数据收集",
   "allow_fallbacks": "允许回退",
   "allow_the_assistant_to_run_terminal_commands_on_your_behalf": "允许助手代表您运行终端命令。这是一个临时的安全防护措施，未来的更新中将被移除。重新启动 Voquill 以应用更改。",
   "allows_voquill_to_capture_audio_from_your_microphone_for_tra": "允许 Voquill 从您的麦克风捕获音频进行转录。",

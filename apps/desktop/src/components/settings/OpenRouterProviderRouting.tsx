@@ -13,8 +13,6 @@ import {
   InputLabel,
   MenuItem,
   Paper,
-  Radio,
-  RadioGroup,
   Select,
   Stack,
   Typography,
@@ -189,11 +187,9 @@ export const OpenRouterProviderRouting = ({
   const handleDataCollectionChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       if (controlsDisabled) return;
-      const value = event.target.value;
-      if (value !== "allow" && value !== "deny") return;
       void saveRouting((current) => ({
         ...current,
-        data_collection: value,
+        data_collection: event.target.checked ? "allow" : "deny",
       }));
     },
     [controlsDisabled, saveRouting],
@@ -404,46 +400,27 @@ export const OpenRouterProviderRouting = ({
 
             {/* Data Collection */}
             <Box>
-              <Typography variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>
-                <FormattedMessage defaultMessage="Data Collection" />
-              </Typography>
-              <RadioGroup
-                value={dataCollection}
-                onChange={handleDataCollectionChange}
-              >
-                <FormControlLabel
-                  value="allow"
-                  disabled={controlsDisabled}
-                  control={<Radio size="small" />}
-                  label={
-                    <Box>
-                      <Typography variant="body2">
-                        <FormattedMessage defaultMessage="Allow" />
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        <FormattedMessage defaultMessage="Help improve OpenRouter" />
-                      </Typography>
-                    </Box>
-                  }
-                  sx={{ alignItems: "flex-start", ml: 0 }}
-                />
-                <FormControlLabel
-                  value="deny"
-                  disabled={controlsDisabled}
-                  control={<Radio size="small" />}
-                  label={
-                    <Box>
-                      <Typography variant="body2">
-                        <FormattedMessage defaultMessage="Deny" />
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        <FormattedMessage defaultMessage="More private, no data collection" />
-                      </Typography>
-                    </Box>
-                  }
-                  sx={{ alignItems: "flex-start", ml: 0 }}
-                />
-              </RadioGroup>
+              <FormControlLabel
+                disabled={controlsDisabled}
+                control={
+                  <Checkbox
+                    checked={dataCollection === "allow"}
+                    onChange={handleDataCollectionChange}
+                    size="small"
+                  />
+                }
+                label={
+                  <Box>
+                    <Typography variant="body2">
+                      <FormattedMessage defaultMessage="Allow data collection" />
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      <FormattedMessage defaultMessage="Help improve OpenRouter" />
+                    </Typography>
+                  </Box>
+                }
+                sx={{ alignItems: "flex-start", ml: 0 }}
+              />
             </Box>
           </Stack>
         </Paper>
