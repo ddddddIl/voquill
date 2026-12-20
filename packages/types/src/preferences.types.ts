@@ -5,6 +5,7 @@ import type {
   PostProcessingMode,
   TranscriptionMode,
 } from "./common.types";
+import type { InsertionMethod, TypingNewlineMode } from "./output-policy.types";
 
 export type UserPreferences = {
   userId: string;
@@ -39,7 +40,9 @@ export type UserPreferences = {
   dictationAudioDim: number;
   pasteKeybind: Nullable<string>;
   menuBarIconHidden: boolean;
-  insertionMethod: Nullable<string>;
+  insertionMethod: Nullable<InsertionMethod>;
+  typingNewlineMode: Nullable<TypingNewlineMode>;
+  clipboardExcludeHistory: Nullable<boolean>;
   typingSpeedMs: Nullable<number>;
 
   // deprecated
