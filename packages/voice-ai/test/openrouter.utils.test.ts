@@ -92,6 +92,72 @@ describe("openrouterTranscribeAudio", () => {
     expect(body.model).toBe("custom/model");
   });
 
+  it("includes provider routing in the request body when provided", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "ok" }));
+    const providerRouting = {
+      data_collection: "deny" as const,
+      zdr: false,
+      order: ["deepgram"],
+    };
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      providerRouting,
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body.provider).toEqual({
+      data_collection: "deny",
+      zdr: false,
+      order: ["deepgram"],
+    });
+  });
+
+  it("omits provider from the request body when provider routing is not provided", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
+  it("omits provider from the request body when provider routing has only undefined fields", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      providerRouting: {
+        order: undefined,
+        only: undefined,
+        ignore: undefined,
+        allow_fallbacks: undefined,
+        data_collection: undefined,
+        zdr: undefined,
+      },
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
   it("throws with status code and response text on HTTP error", async () => {
     const customFetch = vi
       .fn()
