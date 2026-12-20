@@ -27,6 +27,11 @@ struct MacOsClipboardItem {
     types: Vec<(String, Vec<u8>)>,
 }
 
+struct WriteTextError {
+    message: String,
+    cleared_change_count: Option<isize>,
+}
+
 struct AutoreleasePool(id);
 
 impl AutoreleasePool {
@@ -96,20 +101,19 @@ fn ns_data(bytes: &[u8]) -> id {
     }
 }
 
-fn nsstring_to_string(string: id) -> Option<String> {
+fn nsstring_to_string(string: id) -> Result<String, String> {
     if string == nil {
-        return None;
+        return Err("clipboard type name is nil".to_string());
     }
     unsafe {
         let utf8: *const std::os::raw::c_char = msg_send![string, UTF8String];
         if utf8.is_null() {
-            return None;
+            return Err("clipboard type name is not valid UTF-8".to_string());
         }
-        Some(
-            std::ffi::CStr::from_ptr(utf8)
-                .to_string_lossy()
-                .into_owned(),
-        )
+        std::ffi::CStr::from_ptr(utf8)
+            .to_str()
+            .map(str::to_owned)
+            .map_err(|_| "clipboard type name is not valid UTF-8".to_string())
     }
 }
 
@@ -127,14 +131,19 @@ fn release_objects(objects: &[id]) {
     }
 }
 
-fn apply_exclusion_markers(item: id) -> Result<(), String> {
+fn apply_marker(item: id, marker: &str) -> Result<(), String> {
     let empty = ns_string("")?;
+    let marker_ns = ns_string(marker)?;
+    let ok: BOOL = unsafe { msg_send![item, setString: empty forType: marker_ns] };
+    if ok == NO {
+        return Err(format!("failed to set clipboard marker {marker}"));
+    }
+    Ok(())
+}
+
+fn apply_exclusion_markers(item: id) -> Result<(), String> {
     for marker in [TRANSIENT_TYPE, CONCEALED_TYPE] {
-        let marker_ns = ns_string(marker)?;
-        let ok: BOOL = unsafe { msg_send![item, setString: empty forType: marker_ns] };
-        if ok == NO {
-            return Err(format!("failed to set clipboard marker {marker}"));
-        }
+        apply_marker(item, marker)?;
     }
     Ok(())
 }
@@ -168,7 +177,7 @@ fn create_text_item(text: &str, exclude_from_history: bool) -> Result<id, String
 
 fn create_pasteboard_item(
     entries: &[(String, Vec<u8>)],
-    exclude_from_history: bool,
+    add_transient_marker: bool,
 ) -> Result<id, String> {
     let item: id = unsafe {
         let allocated: id = msg_send![class!(NSPasteboardItem), alloc];
@@ -177,6 +186,9 @@ fn create_pasteboard_item(
     if item == nil {
         return Err("failed to create NSPasteboardItem".to_string());
     }
+    let has_transient = entries
+        .iter()
+        .any(|(type_name, _)| type_name.as_str() == TRANSIENT_TYPE);
     let result = (|| -> Result<(), String> {
         for (type_name, bytes) in entries {
             let type_ns = ns_string(type_name)?;
@@ -189,8 +201,8 @@ fn create_pasteboard_item(
                 return Err(format!("failed to set clipboard data for type {type_name}"));
             }
         }
-        if exclude_from_history {
-            apply_exclusion_markers(item)?;
+        if add_transient_marker && !has_transient {
+            apply_marker(item, TRANSIENT_TYPE)?;
         }
         Ok(())
     })();
@@ -223,6 +235,7 @@ fn write_objects(pasteboard: id, items: &[id]) -> Result<(), String> {
 
 fn read_items(pasteboard: id) -> Result<Vec<MacOsClipboardItem>, String> {
     let mut items = Vec::new();
+    let mut total_bytes: usize = 0;
     unsafe {
         let array: id = msg_send![pasteboard, pasteboardItems];
         if array == nil {
@@ -232,31 +245,32 @@ fn read_items(pasteboard: id) -> Result<Vec<MacOsClipboardItem>, String> {
         for index in 0..count {
             let item: id = msg_send![array, objectAtIndex: index];
             if item == nil {
-                continue;
+                return Err(format!("clipboard item at index {index} is unavailable"));
             }
             let types: id = msg_send![item, types];
             if types == nil {
-                continue;
+                return Err(format!("clipboard item at index {index} has no types"));
             }
             let type_count: usize = msg_send![types, count];
+            if type_count == 0 {
+                return Err(format!("clipboard item at index {index} has no types"));
+            }
             let mut entries = Vec::with_capacity(type_count);
-            let mut total_bytes: usize = 0;
-            let mut oversized = false;
             for type_index in 0..type_count {
                 let type_ns: id = msg_send![types, objectAtIndex: type_index];
-                let Some(type_name) = nsstring_to_string(type_ns) else {
-                    continue;
-                };
+                let type_name = nsstring_to_string(type_ns)
+                    .map_err(|err| format!("clipboard item {index} type {type_index}: {err}"))?;
                 let data: id = msg_send![item, dataForType: type_ns];
                 if data == nil {
-                    continue;
+                    return Err(format!("clipboard data unavailable for type {type_name}"));
                 }
                 let length: usize = msg_send![data, length];
                 if length > MAX_SNAPSHOT_BYTES
                     || total_bytes.saturating_add(length) > MAX_SNAPSHOT_BYTES
                 {
-                    oversized = true;
-                    break;
+                    return Err(format!(
+                        "clipboard snapshot exceeds {MAX_SNAPSHOT_BYTES} byte limit"
+                    ));
                 }
                 if length == 0 {
                     entries.push((type_name, Vec::new()));
@@ -264,14 +278,11 @@ fn read_items(pasteboard: id) -> Result<Vec<MacOsClipboardItem>, String> {
                 }
                 let bytes: *const u8 = msg_send![data, bytes];
                 if bytes.is_null() {
-                    continue;
+                    return Err(format!("clipboard data unavailable for type {type_name}"));
                 }
                 let slice = std::slice::from_raw_parts(bytes, length);
                 total_bytes += length;
                 entries.push((type_name, slice.to_vec()));
-            }
-            if oversized || entries.is_empty() {
-                continue;
             }
             items.push(MacOsClipboardItem { types: entries });
         }
@@ -296,13 +307,31 @@ fn write_text_unlocked(
     pasteboard: id,
     text: &str,
     exclude_from_history: bool,
-) -> Result<isize, String> {
-    let _: isize = unsafe { msg_send![pasteboard, clearContents] };
-    let item = create_text_item(text, exclude_from_history)?;
-    let write_result = write_objects(pasteboard, &[item]);
+    expected_change_count: isize,
+) -> Result<isize, WriteTextError> {
+    let item = create_text_item(text, exclude_from_history).map_err(|message| WriteTextError {
+        message,
+        cleared_change_count: None,
+    })?;
+    let result = (|| -> Result<isize, WriteTextError> {
+        let current_change_count = read_change_count(pasteboard);
+        if current_change_count != expected_change_count {
+            return Err(WriteTextError {
+                message: format!(
+                    "clipboard changed before write (expected change count {expected_change_count}, found {current_change_count})"
+                ),
+                cleared_change_count: None,
+            });
+        }
+        let cleared_change_count: isize = unsafe { msg_send![pasteboard, clearContents] };
+        write_objects(pasteboard, &[item]).map_err(|message| WriteTextError {
+            message,
+            cleared_change_count: Some(cleared_change_count),
+        })?;
+        Ok(read_change_count(pasteboard))
+    })();
     release_object(item);
-    write_result?;
-    Ok(read_change_count(pasteboard))
+    result
 }
 
 fn restore_snapshot_unlocked(
@@ -337,6 +366,45 @@ fn restore_snapshot_unlocked(
     Ok(true)
 }
 
+fn write_with_snapshot_guard_unlocked(
+    pasteboard: id,
+    text: &str,
+    exclude_from_history: bool,
+    snapshot: &MacOsClipboardSnapshot,
+) -> Result<isize, String> {
+    match write_text_unlocked(
+        pasteboard,
+        text,
+        exclude_from_history,
+        snapshot.change_count,
+    ) {
+        Ok(change_count) => Ok(change_count),
+        Err(err) => {
+            let restore_detail = match err.cleared_change_count {
+                Some(cleared_change_count) => match restore_snapshot_unlocked(
+                    pasteboard,
+                    snapshot,
+                    cleared_change_count,
+                    exclude_from_history,
+                ) {
+                    Ok(true) => "; previous clipboard restored".to_string(),
+                    Ok(false) => {
+                        "; previous clipboard changed again and was not restored".to_string()
+                    }
+                    Err(restore_err) => {
+                        format!("; failed to restore previous clipboard: {restore_err}")
+                    }
+                },
+                None => "; previous clipboard left unchanged".to_string(),
+            };
+            Err(format!(
+                "failed to write clipboard text: {}{}",
+                err.message, restore_detail
+            ))
+        }
+    }
+}
+
 pub fn change_count() -> Result<isize, String> {
     let _guard = lock_clipboard();
     let _pool = AutoreleasePool::new()?;
@@ -355,7 +423,14 @@ pub fn write_text(text: &str, exclude_from_history: bool) -> Result<isize, Strin
     let _guard = lock_clipboard();
     let _pool = AutoreleasePool::new()?;
     let pasteboard = general_pasteboard()?;
-    write_text_unlocked(pasteboard, text, exclude_from_history)
+    let expected_change_count = read_change_count(pasteboard);
+    write_text_unlocked(
+        pasteboard,
+        text,
+        exclude_from_history,
+        expected_change_count,
+    )
+    .map_err(|err| err.message)
 }
 
 pub fn restore_snapshot(
@@ -378,7 +453,15 @@ pub fn copy_text(text: &str, exclude_from_history: bool) -> Result<(), String> {
     let _guard = lock_clipboard();
     let _pool = AutoreleasePool::new()?;
     let pasteboard = general_pasteboard()?;
-    write_text_unlocked(pasteboard, text, exclude_from_history).map(|_| ())
+    let expected_change_count = read_change_count(pasteboard);
+    write_text_unlocked(
+        pasteboard,
+        text,
+        exclude_from_history,
+        expected_change_count,
+    )
+    .map(|_| ())
+    .map_err(|err| err.message)
 }
 
 pub fn safe_paste_with_fn<F>(
@@ -390,34 +473,42 @@ pub fn safe_paste_with_fn<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
-    let _guard = lock_clipboard();
     let _pool = AutoreleasePool::new()?;
-    let pasteboard = general_pasteboard()?;
-    let snapshot = snapshot_unlocked(pasteboard)?;
-    let written_change_count = write_text_unlocked(pasteboard, text, exclude_from_history)?;
+    let (snapshot, written_change_count) = {
+        let _guard = lock_clipboard();
+        let pasteboard = general_pasteboard()?;
+        let snapshot = snapshot_unlocked(pasteboard)?;
+        let written_change_count =
+            write_with_snapshot_guard_unlocked(pasteboard, text, exclude_from_history, &snapshot)?;
+        (snapshot, written_change_count)
+    };
 
-    if let Err(err) = send_paste_keys() {
-        if read_change_count(pasteboard) == written_change_count {
-            if let Err(restore_err) = restore_snapshot_unlocked(
-                pasteboard,
-                &snapshot,
-                written_change_count,
-                exclude_from_history,
-            ) {
-                return Err(format!(
-                    "failed to send paste keys: {err}; failed to restore clipboard: {restore_err}"
-                ));
-            }
+    let send_error = match send_paste_keys() {
+        Ok(()) => {
+            thread::sleep(Duration::from_millis(effective_timeout_ms(timeout_ms)));
+            None
         }
-        return Err(format!("failed to send paste keys: {err}"));
-    }
+        Err(err) => Some(err),
+    };
 
-    thread::sleep(Duration::from_millis(effective_timeout_ms(timeout_ms)));
-    let _restored = restore_snapshot_unlocked(
-        pasteboard,
-        &snapshot,
-        written_change_count,
-        exclude_from_history,
-    )?;
-    Ok(())
+    let restore_result = (|| -> Result<(), String> {
+        let _guard = lock_clipboard();
+        let pasteboard = general_pasteboard()?;
+        restore_snapshot_unlocked(
+            pasteboard,
+            &snapshot,
+            written_change_count,
+            exclude_from_history,
+        )?;
+        Ok(())
+    })();
+
+    match (send_error, restore_result) {
+        (None, Ok(())) => Ok(()),
+        (Some(err), Ok(())) => Err(format!("failed to send paste keys: {err}")),
+        (None, Err(err)) => Err(format!("failed to restore clipboard: {err}")),
+        (Some(err), Err(restore_err)) => Err(format!(
+            "failed to send paste keys: {err}; failed to restore clipboard: {restore_err}"
+        )),
+    }
 }

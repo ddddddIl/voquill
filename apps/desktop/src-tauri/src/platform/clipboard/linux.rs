@@ -49,14 +49,33 @@ fn ensure_clipboard(hold: &mut Option<(u64, Clipboard)>) -> Result<&mut Clipboar
     Ok(&mut hold_entry(hold)?.1)
 }
 
-fn capture_snapshot(clipboard: &mut Clipboard) -> ClipboardSnapshot {
-    if let Ok(text) = clipboard.get().text() {
-        return ClipboardSnapshot::Text(text);
+fn capture_snapshot(clipboard: &mut Clipboard) -> Result<ClipboardSnapshot, String> {
+    match clipboard.get().text() {
+        Ok(text) => return Ok(ClipboardSnapshot::Text(text)),
+        Err(arboard::Error::ContentNotAvailable) => {}
+        Err(err) => return Err(format!("failed to read clipboard text: {err}")),
     }
-    if let Ok(image) = clipboard.get().image() {
-        return ClipboardSnapshot::Image(image);
+    match clipboard.get().image() {
+        Ok(image) => Ok(ClipboardSnapshot::Image(image)),
+        Err(arboard::Error::ContentNotAvailable) => Ok(ClipboardSnapshot::Empty),
+        Err(err) => Err(format!("failed to read clipboard image: {err}")),
     }
-    ClipboardSnapshot::Empty
+}
+
+fn should_restore(
+    hold: &mut Option<(u64, Clipboard)>,
+    paste_id: u64,
+    text: &str,
+) -> Result<bool, String> {
+    let (tag, clipboard) = hold_entry(hold)?;
+    if *tag != paste_id || PASTE_COUNT.load(Ordering::SeqCst) != paste_id {
+        return Ok(false);
+    }
+    match clipboard.get().text() {
+        Ok(current) => Ok(current == text),
+        Err(arboard::Error::ContentNotAvailable) => Ok(false),
+        Err(err) => Err(format!("failed to read clipboard before restore: {err}")),
+    }
 }
 
 fn set_text(
@@ -103,7 +122,7 @@ fn restore_into(
 pub fn take_snapshot() -> Result<ClipboardSnapshot, String> {
     let mut hold = lock_clipboard();
     let clipboard = ensure_clipboard(&mut hold)?;
-    Ok(capture_snapshot(clipboard))
+    capture_snapshot(clipboard)
 }
 
 pub fn restore_snapshot(
@@ -144,55 +163,45 @@ pub fn safe_paste_with_fn<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
-    let mut hold = lock_clipboard();
-    let paste_id = next_paste_id();
-
-    let snapshot = {
-        let clipboard = ensure_clipboard(&mut hold)?;
-        let snapshot = capture_snapshot(clipboard);
-        set_text(clipboard, text, exclude_from_history)?;
-        snapshot
-    };
-    if let Some((tag, _)) = hold.as_mut() {
+    let (paste_id, snapshot) = {
+        let mut hold = lock_clipboard();
+        let paste_id = next_paste_id();
+        let snapshot = {
+            let clipboard = ensure_clipboard(&mut hold)?;
+            let snapshot = capture_snapshot(clipboard)?;
+            set_text(clipboard, text, exclude_from_history)?;
+            snapshot
+        };
+        let (tag, _) = hold_entry(&mut hold)?;
         *tag = paste_id;
-    }
-
-    let mut send_error = send_paste_keys().err();
-    if send_error.is_none() {
-        thread::sleep(Duration::from_millis(effective_timeout_ms(timeout_ms)));
-    }
-
-    let should_restore = {
-        let (tag, clipboard) = hold_entry(&mut hold)?;
-        *tag == paste_id
-            && PASTE_COUNT.load(Ordering::SeqCst) == paste_id
-            && clipboard
-                .get()
-                .text()
-                .map(|current| current == text)
-                .unwrap_or(false)
+        (paste_id, snapshot)
     };
 
-    if should_restore {
-        if let Err(restore_err) = {
-            let (tag, clipboard) = hold_entry(&mut hold)?;
-            let result = restore_into(clipboard, snapshot, exclude_from_history);
-            if result.is_ok() {
-                *tag = next_paste_id();
-            }
-            result
-        } {
-            if let Some(err) = send_error.take() {
-                return Err(format!(
-                    "failed to send paste keys: {err}; failed to restore clipboard: {restore_err}"
-                ));
-            }
-            return Err(format!("failed to restore clipboard: {restore_err}"));
+    let send_error = match send_paste_keys() {
+        Ok(()) => {
+            thread::sleep(Duration::from_millis(effective_timeout_ms(timeout_ms)));
+            None
         }
-    }
+        Err(err) => Some(err),
+    };
 
-    if let Some(err) = send_error {
-        return Err(format!("failed to send paste keys: {err}"));
+    let restore_result = (|| -> Result<(), String> {
+        let mut hold = lock_clipboard();
+        if !should_restore(&mut hold, paste_id, text)? {
+            return Ok(());
+        }
+        let (tag, clipboard) = hold_entry(&mut hold)?;
+        restore_into(clipboard, snapshot, false)?;
+        *tag = next_paste_id();
+        Ok(())
+    })();
+
+    match (send_error, restore_result) {
+        (None, Ok(())) => Ok(()),
+        (Some(err), Ok(())) => Err(format!("failed to send paste keys: {err}")),
+        (None, Err(err)) => Err(format!("failed to restore clipboard: {err}")),
+        (Some(err), Err(restore_err)) => Err(format!(
+            "failed to send paste keys: {err}; failed to restore clipboard: {restore_err}"
+        )),
     }
-    Ok(())
 }
