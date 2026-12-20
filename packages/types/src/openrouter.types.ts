@@ -57,4 +57,5 @@ export type OpenRouterProviderRouting = {
 export type OpenRouterConfig = {
   providerRouting?: Nullable<OpenRouterProviderRouting>;
   favoriteModels?: string[];
+  favoriteTranscriptionModels?: string[];
 };

@@ -1,4 +1,5 @@
 import { fetch } from "@tauri-apps/plugin-http";
+import { openrouterTranscribeAudio } from "@voquill/voice-ai";
 import {
   buildOpenAICompatibleUrl,
   isOpenRouterBaseUrl,
@@ -18,20 +19,6 @@ export type OpenAICompatibleTranscribeAudioOutput = {
   text: string;
 };
 
-const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = "";
-
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(offset, offset + chunkSize),
-    );
-  }
-
-  return btoa(binary);
-};
-
 export const openaiCompatibleTranscribeAudio = async ({
   baseUrl,
   model,
@@ -43,55 +30,40 @@ export const openaiCompatibleTranscribeAudio = async ({
 }: OpenAICompatibleTranscriptionArgs): Promise<OpenAICompatibleTranscribeAudioOutput> => {
   const url = baseUrl.replace(/\/$/, "");
 
+  if (isOpenRouterBaseUrl(url)) {
+    return openrouterTranscribeAudio({
+      apiKey: apiKey ?? "",
+      baseUrl: buildOpenAICompatibleUrl(url, true),
+      model,
+      blob,
+      ext,
+      prompt,
+      language,
+      customFetch: fetch,
+    });
+  }
+
   const headers: Record<string, string> = {};
   if (apiKey) {
     headers["Authorization"] = `Bearer ${apiKey}`;
   }
 
-  let response: Response;
-
-  if (isOpenRouterBaseUrl(url)) {
-    const openRouterUrl = buildOpenAICompatibleUrl(url, true);
-    headers["Content-Type"] = "application/json";
-
-    const payload: Record<string, unknown> = {
-      model,
-      input_audio: {
-        data: arrayBufferToBase64(blob),
-        format: ext,
-      },
-    };
-
-    if (language && language !== "auto") {
-      payload.language = language;
-    }
-    if (prompt) {
-      payload.prompt = prompt;
-    }
-
-    response = await fetch(`${openRouterUrl}/audio/transcriptions`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-      headers,
-    });
-  } else {
-    const formData = new FormData();
-    const file = new Blob([blob], { type: `audio/${ext}` });
-    formData.append("file", file, `audio.${ext}`);
-    formData.append("model", model);
-    if (prompt) {
-      formData.append("prompt", prompt);
-    }
-    if (language && language !== "auto") {
-      formData.append("language", language);
-    }
-
-    response = await fetch(`${url}/audio/transcriptions`, {
-      method: "POST",
-      body: formData,
-      headers,
-    });
+  const formData = new FormData();
+  const file = new Blob([blob], { type: `audio/${ext}` });
+  formData.append("file", file, `audio.${ext}`);
+  formData.append("model", model);
+  if (prompt) {
+    formData.append("prompt", prompt);
   }
+  if (language && language !== "auto") {
+    formData.append("language", language);
+  }
+
+  const response = await fetch(`${url}/audio/transcriptions`, {
+    method: "POST",
+    body: formData,
+    headers,
+  });
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error");
