@@ -268,6 +268,7 @@ export type OpenRouterTranscribeAudioArgs = {
   ext: string;
   prompt?: string;
   language?: string;
+  providerRouting?: OpenRouterProviderRouting;
   customFetch?: CustomFetch;
 };
 
@@ -292,6 +293,7 @@ export const openrouterTranscribeAudio = async ({
   ext,
   prompt,
   language,
+  providerRouting,
   customFetch,
 }: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
@@ -305,6 +307,7 @@ export const openrouterTranscribeAudio = async ({
     input_audio: { data: string; format: string };
     language?: string;
     prompt?: string;
+    provider?: OpenRouterProviderRouting;
   } = {
     model,
     input_audio: {
@@ -318,6 +321,12 @@ export const openrouterTranscribeAudio = async ({
   }
   if (prompt && prompt.trim()) {
     requestBody.prompt = prompt;
+  }
+  if (
+    providerRouting &&
+    Object.values(providerRouting).some((value) => value !== undefined)
+  ) {
+    requestBody.provider = providerRouting;
   }
 
   const response = await fetchFn(
