@@ -105,7 +105,7 @@ fn post_newline(source: &CGEventSource, mode: TypingNewlineMode) -> Result<(), S
         TypingNewlineMode::AltEnter => {
             post_keypress(source, KEY_RETURN, CGEventFlags::CGEventFlagAlternate)
         }
-        TypingNewlineMode::Space => post_char(source, ' '),
+        TypingNewlineMode::Space => post_keypress(source, KEY_SPACE, CGEventFlags::empty()),
     }
 }
 

@@ -15,16 +15,20 @@ pub fn type_text_into_focused_field(
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
 ) -> Result<(), String> {
-    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
+    type_text_into_focused_field_with_newline(
+        text,
+        delay_ms,
+        cancel_flag,
+        TypingNewlineMode::Enter,
+    )
 }
 
 pub fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
-    newline_mode: &str,
+    newline_mode: TypingNewlineMode,
 ) -> Result<(), String> {
-    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }

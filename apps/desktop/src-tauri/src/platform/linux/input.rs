@@ -41,7 +41,7 @@ pub(crate) fn type_text_into_focused_field_with_newline(
     cancel_flag: &std::sync::atomic::AtomicBool,
     newline_mode: &str,
 ) -> Result<(), String> {
-    TypingNewlineMode::parse(newline_mode)?;
+    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }
@@ -84,5 +84,50 @@ pub(crate) fn paste_text_into_focused_field(
         super::wl::input::paste_text(target, keybind, skip_clipboard_restore)
     } else {
         super::x11::input::paste_text(target, keybind, skip_clipboard_restore)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_newlines() {
+        assert_eq!(normalize_newlines("a\r\nb\rc\n"), "a\nb\nc\n");
+        assert_eq!(normalize_newlines("plain"), "plain");
+        assert_eq!(normalize_newlines("\r\n\r"), "\n\n");
+    }
+
+    #[test]
+    fn parses_newline_modes() {
+        assert_eq!(
+            TypingNewlineMode::parse("enter").unwrap(),
+            TypingNewlineMode::Enter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("shift_enter").unwrap(),
+            TypingNewlineMode::ShiftEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("ctrl_enter").unwrap(),
+            TypingNewlineMode::CtrlEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("alt_enter").unwrap(),
+            TypingNewlineMode::AltEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("space").unwrap(),
+            TypingNewlineMode::Space
+        );
+        assert!(TypingNewlineMode::parse("invalid").is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_newline_mode() {
+        let cancel_flag = std::sync::atomic::AtomicBool::new(false);
+        let result =
+            type_text_into_focused_field_with_newline("hello", 0, &cancel_flag, "invalid");
+        assert!(result.unwrap_err().contains("unsupported newline mode"));
     }
 }
