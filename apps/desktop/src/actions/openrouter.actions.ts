@@ -137,12 +137,12 @@ export const updateOpenRouterProviderRouting = async (
   }));
 };
 
+export type OpenRouterFavoriteContext = "post-processing" | "transcription";
+
 /**
  * Toggle a model as a favorite for an OpenRouter API key.
  * If this is the first toggle, initialize from default favorites.
  */
-export type OpenRouterFavoriteContext = "post-processing" | "transcription";
-
 export const toggleOpenRouterFavoriteModel = async (
   apiKeyId: string,
   modelId: string,

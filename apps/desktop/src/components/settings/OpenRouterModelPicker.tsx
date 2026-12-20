@@ -97,14 +97,16 @@ const ModelRow = ({
         >
           {model.name}
         </Typography>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          noWrap
-          sx={{ lineHeight: 1.3 }}
-        >
-          {model.id}
-        </Typography>
+        {model.name !== model.id && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ lineHeight: 1.3 }}
+          >
+            {model.id}
+          </Typography>
+        )}
       </Box>
       {(hovered || isFavorite) && (
         <IconButton
@@ -149,8 +151,9 @@ export const OpenRouterModelPicker = ({
   const [transcriptionModelsStatus, setTranscriptionModelsStatus] =
     useState<TranscriptionModelsStatus>("idle");
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const transcriptionLoadStarted = useRef(false);
-  const isMounted = useRef(true);
+  const requestIdRef = useRef(0);
+  const keySignatureRef = useRef<string | null>(null);
+  const loadedKeySignatureRef = useRef<string | null>(null);
 
   const storeModels = useAppStore((state) => state.settings.openRouterModels);
   const storeModelsStatus = useAppStore(
@@ -255,34 +258,46 @@ export const OpenRouterModelPicker = ({
   }, [isTranscription, expanded, storeModelsStatus]);
 
   useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isTranscription || !expanded || transcriptionLoadStarted.current) {
+    if (!isTranscription) {
       return;
     }
 
-    transcriptionLoadStarted.current = true;
+    const keySignature = `${apiKeyId}::${apiKeyFull ?? ""}`;
+
+    if (keySignature !== keySignatureRef.current) {
+      keySignatureRef.current = keySignature;
+      loadedKeySignatureRef.current = null;
+      requestIdRef.current += 1;
+      setTranscriptionModels([]);
+      setTranscriptionModelsStatus("idle");
+    }
+
+    if (!expanded || loadedKeySignatureRef.current === keySignature) {
+      return;
+    }
+
+    const currentRequestId = ++requestIdRef.current;
+    let cancelled = false;
     setTranscriptionModelsStatus("loading");
 
     getModelProviderRepo("openrouter")
       .getTranscriptionModels({ apiKey: apiKeyFull ?? undefined })
       .then((modelIds) => {
-        if (!isMounted.current) return;
+        if (cancelled || requestIdRef.current !== currentRequestId) return;
+        loadedKeySignatureRef.current = keySignature;
         setTranscriptionModels(modelIds.map((id) => ({ id, name: id })));
         setTranscriptionModelsStatus("success");
       })
       .catch((error) => {
-        if (!isMounted.current) return;
+        if (cancelled || requestIdRef.current !== currentRequestId) return;
         console.error("Failed to load OpenRouter transcription models:", error);
-        transcriptionLoadStarted.current = false;
         setTranscriptionModelsStatus("error");
       });
-  }, [isTranscription, expanded, apiKeyFull]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isTranscription, expanded, apiKeyId, apiKeyFull]);
 
   const handleExpand = useCallback(() => {
     if (!disabled) {
