@@ -18,14 +18,14 @@ const sortApiKeys = (apiKeys: ApiKey[]): ApiKey[] =>
   );
 
 export const loadApiKeys = async (): Promise<void> => {
+  if (loadApiKeysPromise) {
+    return loadApiKeysPromise;
+  }
+
   const status = getAppState().settings.apiKeysStatus;
 
   if (status === "loading" || status === "success") {
     return;
-  }
-
-  if (loadApiKeysPromise) {
-    return loadApiKeysPromise;
   }
 
   produceAppState((draft) => {
@@ -68,7 +68,6 @@ export const createApiKey = async (
       );
       merged.unshift(created);
       draft.settings.apiKeys = sortApiKeys(merged);
-      draft.settings.apiKeysStatus = "success";
     });
 
     return created;

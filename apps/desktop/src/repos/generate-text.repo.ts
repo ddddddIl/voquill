@@ -34,7 +34,6 @@ import {
   OpenAIGenerateTextModel,
   openaiGenerateTextResponse,
   openaiStreamChat,
-  OPENROUTER_DEFAULT_MODEL,
   openrouterGenerateTextResponse,
   openrouterStreamChat,
 } from "@voquill/voice-ai";
@@ -274,7 +273,13 @@ export class OpenRouterGenerateTextRepo extends BaseGenerateTextRepo {
   ) {
     super();
     this.apiKey = apiKey;
-    this.model = model ?? OPENROUTER_DEFAULT_MODEL;
+    const normalizedModel = model?.trim();
+    if (!normalizedModel) {
+      throw new Error(
+        "OpenRouter model is not configured. Select a model in Settings.",
+      );
+    }
+    this.model = normalizedModel;
     this.providerRouting = providerRouting;
   }
 
@@ -286,6 +291,7 @@ export class OpenRouterGenerateTextRepo extends BaseGenerateTextRepo {
       system: input.system ?? undefined,
       jsonResponse: input.jsonResponse,
       providerRouting: this.providerRouting,
+      customFetch: tauriFetch,
     });
 
     return {
@@ -302,6 +308,8 @@ export class OpenRouterGenerateTextRepo extends BaseGenerateTextRepo {
       apiKey: this.apiKey,
       model: this.model,
       input,
+      providerRouting: this.providerRouting,
+      customFetch: tauriFetch,
     });
   }
 }

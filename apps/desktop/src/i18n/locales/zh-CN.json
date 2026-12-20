@@ -61,6 +61,7 @@
   "all_done_log_out_and_log_back_in_for_the_permissions_to_take": "全部完成！请注销后重新登录以使权限生效，然后重新打开 Voquill。",
   "allow": "允许",
   "allow_access": "允许访问",
+  "allow_data_collection": "允许数据收集",
   "allow_fallbacks": "允许回退",
   "allow_the_assistant_to_run_terminal_commands_on_your_behalf": "允许助手代表您运行终端命令。这是一个临时的安全防护措施，未来的更新中将被移除。重新启动 Voquill 以应用更改。",
   "allows_voquill_to_capture_audio_from_your_microphone_for_tra": "允许 Voquill 从您的麦克风捕获音频进行转录。",
@@ -492,6 +493,7 @@
   "one_month_unstoppable": "一个月！势不可挡！🚀",
   "one_week_on_us_no_payment_info_required": "免费试用一周。无需提供付款信息。",
   "only_needed_if_your_instance_requires_authentication": "仅在您的实例需要身份验证时填写",
+  "only_use_providers_that_do_not_retain_data": "仅使用不保留数据的供应商",
   "open": "打开",
   "open_download_page": "打开下载页面",
   "open_meeting_notes": "Open meeting notes",
@@ -937,5 +939,6 @@
   "your_recording_is_safe_on_this_device": "Your recording is safe on this device.",
   "your_recording_is_safe_on_this_device_it_uploads_as_soon_as": "Your recording is safe on this device. It uploads as soon as you're back online.",
   "your_transcription_provider_can_t_transcribe_audio_choose_an": "Your transcription provider can't transcribe audio. Choose another one in Settings.",
-  "your_voquill_account_isn_t_set_up_yet": "Your Voquill account isn't set up yet"
+  "your_voquill_account_isn_t_set_up_yet": "Your Voquill account isn't set up yet",
+  "zero_data_retention_zdr": "零数据保留 (ZDR)"
 }

@@ -61,6 +61,7 @@
   "all_done_log_out_and_log_back_in_for_the_permissions_to_take": "모두 완료되었습니다! 권한이 적용되도록 로그아웃한 뒤 다시 로그인하고, 그 다음 Voquill을 다시 열어 주세요.",
   "allow": "허용",
   "allow_access": "액세스 허용",
+  "allow_data_collection": "데이터 수집 허용",
   "allow_fallbacks": "대체 허용",
   "allow_the_assistant_to_run_terminal_commands_on_your_behalf": "보조 프로그램이 귀하를 대신하여 터미널 명령을 실행하도록 허용합니다. 이는 향후 업데이트에서 제거될 임시 가드레일입니다. 변경 사항을 적용하려면 Voquill을 재시작하십시오.",
   "allows_voquill_to_capture_audio_from_your_microphone_for_tra": "음성 인식을 위해 Voquill이 마이크에서 오디오를 캡처할 수 있도록 허용합니다.",
@@ -492,6 +493,7 @@
   "one_month_unstoppable": "한 달! 멈출 수 없어! 🚀",
   "one_week_on_us_no_payment_info_required": "일주일 무료 체험. 결제 정보가 필요 없습니다.",
   "only_needed_if_your_instance_requires_authentication": "인스턴스에 인증이 필요할 경우에만 필요합니다.",
+  "only_use_providers_that_do_not_retain_data": "데이터를 보관하지 않는 공급자만 사용",
   "open": "열기",
   "open_download_page": "다운로드 페이지 열기",
   "open_meeting_notes": "Open meeting notes",
@@ -937,5 +939,6 @@
   "your_recording_is_safe_on_this_device": "Your recording is safe on this device.",
   "your_recording_is_safe_on_this_device_it_uploads_as_soon_as": "Your recording is safe on this device. It uploads as soon as you're back online.",
   "your_transcription_provider_can_t_transcribe_audio_choose_an": "Your transcription provider can't transcribe audio. Choose another one in Settings.",
-  "your_voquill_account_isn_t_set_up_yet": "Your Voquill account isn't set up yet"
+  "your_voquill_account_isn_t_set_up_yet": "Your Voquill account isn't set up yet",
+  "zero_data_retention_zdr": "데이터 보존 제로(ZDR)"
 }

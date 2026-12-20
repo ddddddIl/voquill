@@ -12,6 +12,10 @@ import {
   GEMINI_TRANSCRIPTION_MODELS,
   OPENLLM_BASE_URL,
   OPENLLM_MODELS,
+  OPENROUTER_BASE_URL,
+  OPENROUTER_APP_NAME,
+  OPENROUTER_APP_URL,
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   XAI_TRANSCRIPTION_MODELS,
 } from "@voquill/voice-ai";
 import { fetch } from "@tauri-apps/plugin-http";
@@ -485,27 +489,124 @@ export class SpeachesModelProviderRepo extends BaseModelProviderRepo {
   }
 }
 
+const OPENROUTER_MODELS_URL = `${OPENROUTER_BASE_URL}/models`;
+const OPENROUTER_TRANSCRIPTION_MODELS_URL = `${OPENROUTER_BASE_URL}/models?output_modalities=transcription`;
+const OPENROUTER_AUDIO_TRANSCRIPTION_MODELS_URL = `${OPENROUTER_BASE_URL}/audio/transcriptions/models`;
+
+const OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS = [
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  "openai/gpt-4o-mini-transcribe",
+  "openai/gpt-4o-transcribe",
+  "openai/whisper-1",
+] as const;
+
+type OpenRouterListResponse = {
+  data?: unknown;
+};
+
+function getOpenRouterModelId(model: unknown): string {
+  if (typeof model !== "object" || model === null) return "";
+  const { id } = model as { id?: unknown };
+  return typeof id === "string" ? id.trim() : "";
+}
+
+type OpenRouterModelsFetchResult =
+  | { ok: true; models: string[] }
+  | { ok: false; reason: string };
+
+async function fetchOpenRouterTranscriptionModels(
+  url: string,
+  apiKey?: string,
+): Promise<OpenRouterModelsFetchResult> {
+  const headers: Record<string, string> = {
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-Title": OPENROUTER_APP_NAME,
+  };
+  const trimmedKey = apiKey?.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+
+  try {
+    const response = await fetch(url, { headers });
+    if (!response.ok) {
+      console.warn("Failed to fetch OpenRouter transcription models", {
+        url,
+        status: response.status,
+      });
+      return { ok: false, reason: `HTTP ${response.status}` };
+    }
+    let payload: OpenRouterListResponse | null;
+    try {
+      payload = (await response.json()) as OpenRouterListResponse | null;
+    } catch (error) {
+      console.warn("Failed to parse OpenRouter transcription models", {
+        url,
+        error,
+      });
+      return { ok: false, reason: "invalid JSON response" };
+    }
+    if (!Array.isArray(payload?.data)) {
+      console.warn("Unexpected OpenRouter transcription models response", {
+        url,
+      });
+      return { ok: false, reason: "unexpected response format" };
+    }
+    const data: unknown[] = payload.data;
+    const models = data.map(getOpenRouterModelId).filter(Boolean);
+    return { ok: true, models: [...new Set(models)].sort() };
+  } catch (error) {
+    console.warn("Failed to fetch OpenRouter transcription models", {
+      url,
+      error,
+    });
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
   supportsGenerativeTextModels(): boolean {
     return true;
   }
 
   supportsTranscriptionModels(): boolean {
-    return false;
+    return true;
   }
 
   async getGenerativeTextModels(
     options: FetchModelsOptions,
   ): Promise<string[]> {
     if (!options.apiKey) return [];
-    return fetchOpenAICompatibleModels(
-      "https://openrouter.ai/api/v1/models",
-      options.apiKey,
-    );
+    return fetchOpenAICompatibleModels(OPENROUTER_MODELS_URL, options.apiKey);
   }
 
-  async getTranscriptionModels(): Promise<string[]> {
-    return [];
+  async getTranscriptionModels(options: FetchModelsOptions): Promise<string[]> {
+    const failures: string[] = [];
+    let succeeded = false;
+    for (const url of [
+      OPENROUTER_TRANSCRIPTION_MODELS_URL,
+      OPENROUTER_AUDIO_TRANSCRIPTION_MODELS_URL,
+    ]) {
+      const result = await fetchOpenRouterTranscriptionModels(
+        url,
+        options.apiKey,
+      );
+      if (!result.ok) {
+        failures.push(`${url}: ${result.reason}`);
+        continue;
+      }
+      succeeded = true;
+      if (result.models.length > 0) return result.models;
+    }
+    if (!succeeded) {
+      const message = `Failed to fetch OpenRouter transcription models: ${failures.join("; ")}`;
+      console.error(message);
+      throw new Error(message);
+    }
+    return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
   }
 }
 

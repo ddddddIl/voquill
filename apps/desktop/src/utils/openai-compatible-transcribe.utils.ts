@@ -1,4 +1,9 @@
 import { fetch } from "@tauri-apps/plugin-http";
+import { openrouterTranscribeAudio } from "@voquill/voice-ai";
+import {
+  buildOpenAICompatibleUrl,
+  isOpenRouterBaseUrl,
+} from "./openai-compatible.utils";
 
 export type OpenAICompatibleTranscriptionArgs = {
   baseUrl: string;
@@ -25,6 +30,24 @@ export const openaiCompatibleTranscribeAudio = async ({
 }: OpenAICompatibleTranscriptionArgs): Promise<OpenAICompatibleTranscribeAudioOutput> => {
   const url = baseUrl.replace(/\/$/, "");
 
+  if (isOpenRouterBaseUrl(url)) {
+    return openrouterTranscribeAudio({
+      apiKey: apiKey ?? "",
+      baseUrl: buildOpenAICompatibleUrl(url, true),
+      model,
+      blob,
+      ext,
+      prompt,
+      language,
+      customFetch: fetch,
+    });
+  }
+
+  const headers: Record<string, string> = {};
+  if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+
   const formData = new FormData();
   const file = new Blob([blob], { type: `audio/${ext}` });
   formData.append("file", file, `audio.${ext}`);
@@ -34,11 +57,6 @@ export const openaiCompatibleTranscribeAudio = async ({
   }
   if (language && language !== "auto") {
     formData.append("language", language);
-  }
-
-  const headers: Record<string, string> = {};
-  if (apiKey) {
-    headers["Authorization"] = `Bearer ${apiKey}`;
   }
 
   const response = await fetch(`${url}/audio/transcriptions`, {

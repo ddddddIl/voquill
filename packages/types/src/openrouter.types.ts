@@ -47,6 +47,8 @@ export type OpenRouterProviderRouting = {
   allow_fallbacks?: boolean;
   /** Control data retention preference */
   data_collection?: "allow" | "deny";
+  /** Require zero data retention providers */
+  zdr?: boolean;
 };
 
 /**
@@ -55,4 +57,5 @@ export type OpenRouterProviderRouting = {
 export type OpenRouterConfig = {
   providerRouting?: Nullable<OpenRouterProviderRouting>;
   favoriteModels?: string[];
+  favoriteTranscriptionModels?: string[];
 };

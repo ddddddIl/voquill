@@ -36,6 +36,9 @@ jobs:
       - name: Run desktop unit tests
         run: pnpm --filter desktop run test:unit
 
+      - name: Run voice-ai unit tests
+        run: pnpm --filter @voquill/voice-ai run test
+
   rust-unit-tests:
     name: Desktop Rust Unit Tests
     runs-on: ubuntu-latest

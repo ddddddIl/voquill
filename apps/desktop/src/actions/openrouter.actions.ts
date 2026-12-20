@@ -1,24 +1,99 @@
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { OpenRouterConfig, OpenRouterProviderRouting } from "@voquill/types";
-import { openrouterFetchProviders } from "@voquill/voice-ai";
+import {
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  OPENROUTER_FAVORITE_MODELS,
+  openrouterFetchProviders,
+} from "@voquill/voice-ai";
 import { getRec } from "@voquill/utilities";
 import { getAppState, produceAppState } from "../store";
 import { getOpenRouterRepo } from "../repos/openrouter.repo";
+import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
+import { getOpenRouterKeySignature } from "../utils/openrouter.utils";
 import { updateApiKey } from "./api-key.actions";
+
+const configUpdateQueues = new Map<string, Promise<void>>();
+let modelsRequestId = 0;
+let modelsKeySignature: string | null = null;
+
+const enqueueOpenRouterConfigUpdate = async (
+  apiKeyId: string,
+  updater: (config: OpenRouterConfig) => OpenRouterConfig,
+): Promise<void> => {
+  const previous = configUpdateQueues.get(apiKeyId) ?? Promise.resolve();
+  const task = previous.then(async () => {
+    const state = getAppState();
+    const apiKey = getRec(state.apiKeyById, apiKeyId);
+    if (!apiKey) return;
+
+    await updateApiKey({
+      id: apiKeyId,
+      openRouterConfig: updater(apiKey.openRouterConfig ?? {}),
+    });
+  });
+
+  const queueEntry = task.catch(() => {});
+  configUpdateQueues.set(apiKeyId, queueEntry);
+
+  try {
+    await task;
+  } finally {
+    if (configUpdateQueues.get(apiKeyId) === queueEntry) {
+      configUpdateQueues.delete(apiKeyId);
+    }
+  }
+};
 
 /**
  * Load models from OpenRouter API.
- * Uses the currently selected API key for post-processing.
+ * Uses the provided API key or falls back to the selected post-processing key.
  */
-export const loadOpenRouterModels = async (): Promise<void> => {
+export const loadOpenRouterModels = async (
+  apiKeyId?: string,
+  force = false,
+): Promise<void> => {
   const state = getAppState();
-  const apiKeyId = state.settings.aiPostProcessing.selectedApiKeyId;
-  const apiKey = apiKeyId ? getRec(state.apiKeyById, apiKeyId) : null;
+  const targetApiKeyId =
+    apiKeyId ?? state.settings.aiPostProcessing.selectedApiKeyId;
+  const apiKey = targetApiKeyId
+    ? getRec(state.apiKeyById, targetApiKeyId)
+    : null;
 
-  if (!apiKey || apiKey.provider !== "openrouter" || !apiKey.keyFull) {
+  if (
+    !targetApiKeyId ||
+    !apiKey ||
+    apiKey.provider !== "openrouter" ||
+    !apiKey.keyFull
+  ) {
+    modelsRequestId += 1;
+    modelsKeySignature = null;
+    produceAppState((draft) => {
+      draft.settings.openRouterModels = [];
+      draft.settings.openRouterModelsStatus = "error";
+    });
     return;
   }
 
+  const targetKeySignature = getOpenRouterKeySignature(
+    targetApiKeyId,
+    apiKey.keyFull,
+  );
+
+  if (
+    !force &&
+    state.settings.openRouterModelsStatus === "success" &&
+    modelsKeySignature === targetKeySignature
+  ) {
+    return;
+  }
+
+  const keyChanged = modelsKeySignature !== targetKeySignature;
+  modelsKeySignature = targetKeySignature;
+  const requestId = ++modelsRequestId;
   produceAppState((draft) => {
+    if (keyChanged) {
+      draft.settings.openRouterModels = [];
+    }
     draft.settings.openRouterModelsStatus = "loading";
   });
 
@@ -26,13 +101,22 @@ export const loadOpenRouterModels = async (): Promise<void> => {
     const repo = getOpenRouterRepo(apiKey.keyFull);
     const models = await repo.fetchModels();
 
+    if (requestId !== modelsRequestId) {
+      return;
+    }
+
     produceAppState((draft) => {
       draft.settings.openRouterModels = models;
       draft.settings.openRouterModelsStatus = "success";
     });
   } catch (error) {
+    if (requestId !== modelsRequestId) {
+      return;
+    }
+    modelsKeySignature = null;
     console.error("Failed to load OpenRouter models:", error);
     produceAppState((draft) => {
+      draft.settings.openRouterModels = [];
       draft.settings.openRouterModelsStatus = "error";
     });
   }
@@ -43,10 +127,9 @@ export const loadOpenRouterModels = async (): Promise<void> => {
  * No API key required for this endpoint.
  */
 export const loadOpenRouterProviders = async (): Promise<void> => {
-  const state = getAppState();
+  const status = getAppState().settings.openRouterProvidersStatus;
 
-  // Don't refetch if already loaded
-  if (state.settings.openRouterProvidersStatus === "success") {
+  if (status === "success" || status === "loading") {
     return;
   }
 
@@ -55,7 +138,9 @@ export const loadOpenRouterProviders = async (): Promise<void> => {
   });
 
   try {
-    const { providers } = await openrouterFetchProviders();
+    const { providers } = await openrouterFetchProviders({
+      customFetch: tauriFetch,
+    });
 
     produceAppState((draft) => {
       draft.settings.openRouterProviders = providers;
@@ -82,6 +167,8 @@ export const setOpenRouterSearchQuery = (query: string): void => {
  * Clear the cached OpenRouter models.
  */
 export const clearOpenRouterModels = (): void => {
+  modelsRequestId += 1;
+  modelsKeySignature = null;
   produceAppState((draft) => {
     draft.settings.openRouterModels = [];
     draft.settings.openRouterModelsStatus = "idle";
@@ -89,28 +176,43 @@ export const clearOpenRouterModels = (): void => {
   });
 };
 
+export type OpenRouterProviderRoutingUpdate =
+  | OpenRouterProviderRouting
+  | ((current: OpenRouterProviderRouting) => OpenRouterProviderRouting);
+
+const stripUndefinedRouting = (
+  routing: OpenRouterProviderRouting,
+): OpenRouterProviderRouting =>
+  Object.fromEntries(
+    Object.entries(routing).filter(([, value]) => value !== undefined),
+  ) as OpenRouterProviderRouting;
+
 /**
  * Update the provider routing configuration for an OpenRouter API key.
  */
 export const updateOpenRouterProviderRouting = async (
   apiKeyId: string,
-  routing: OpenRouterProviderRouting,
+  routing: OpenRouterProviderRoutingUpdate,
 ): Promise<void> => {
-  const state = getAppState();
-  const apiKey = getRec(state.apiKeyById, apiKeyId);
-  if (!apiKey) return;
+  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => {
+    const current = normalizeOpenRouterProviderRouting(
+      existingConfig.providerRouting,
+    );
+    const next =
+      typeof routing === "function"
+        ? routing(current)
+        : { ...current, ...stripUndefinedRouting(routing) };
 
-  const existingConfig = apiKey.openRouterConfig ?? {};
-  const newConfig: OpenRouterConfig = {
-    ...existingConfig,
-    providerRouting: routing,
-  };
-
-  await updateApiKey({
-    id: apiKeyId,
-    openRouterConfig: newConfig,
+    return {
+      ...existingConfig,
+      providerRouting: normalizeOpenRouterProviderRouting(
+        stripUndefinedRouting(next),
+      ),
+    };
   });
 };
+
+export type OpenRouterFavoriteContext = "post-processing" | "transcription";
 
 /**
  * Toggle a model as a favorite for an OpenRouter API key.
@@ -119,33 +221,34 @@ export const updateOpenRouterProviderRouting = async (
 export const toggleOpenRouterFavoriteModel = async (
   apiKeyId: string,
   modelId: string,
+  context: OpenRouterFavoriteContext = "post-processing",
 ): Promise<void> => {
-  // Import dynamically to avoid circular dependency
-  const { OPENROUTER_FAVORITE_MODELS } = await import("@voquill/voice-ai");
+  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => {
+    const defaults = [
+      ...(context === "transcription"
+        ? [OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL]
+        : OPENROUTER_FAVORITE_MODELS),
+    ];
+    const favorites =
+      (context === "transcription"
+        ? existingConfig.favoriteTranscriptionModels
+        : existingConfig.favoriteModels) ?? defaults;
 
-  const state = getAppState();
-  const apiKey = getRec(state.apiKeyById, apiKeyId);
-  if (!apiKey) return;
+    const newFavorites = favorites.includes(modelId)
+      ? favorites.filter((id) => id !== modelId)
+      : [...favorites, modelId];
 
-  const existingConfig = apiKey.openRouterConfig ?? {};
+    if (context === "transcription") {
+      return {
+        ...existingConfig,
+        favoriteTranscriptionModels: newFavorites,
+      };
+    }
 
-  // If user hasn't customized favorites yet, initialize from defaults
-  const favorites = existingConfig.favoriteModels ?? [
-    ...OPENROUTER_FAVORITE_MODELS,
-  ];
-
-  const newFavorites = favorites.includes(modelId)
-    ? favorites.filter((id) => id !== modelId)
-    : [...favorites, modelId];
-
-  const newConfig: OpenRouterConfig = {
-    ...existingConfig,
-    favoriteModels: newFavorites,
-  };
-
-  await updateApiKey({
-    id: apiKeyId,
-    openRouterConfig: newConfig,
+    return {
+      ...existingConfig,
+      favoriteModels: newFavorites,
+    };
   });
 };
 
