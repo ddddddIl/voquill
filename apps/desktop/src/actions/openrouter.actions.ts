@@ -1,10 +1,15 @@
 import { OpenRouterConfig, OpenRouterProviderRouting } from "@voquill/types";
-import { openrouterFetchProviders } from "@voquill/voice-ai";
+import {
+  OPENROUTER_FAVORITE_MODELS,
+  openrouterFetchProviders,
+} from "@voquill/voice-ai";
 import { getRec } from "@voquill/utilities";
 import { getAppState, produceAppState } from "../store";
 import { getOpenRouterRepo } from "../repos/openrouter.repo";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import { updateApiKey } from "./api-key.actions";
+
+const favoriteToggleQueues = new Map<string, Promise<void>>();
 
 /**
  * Load models from OpenRouter API.
@@ -121,33 +126,44 @@ export const toggleOpenRouterFavoriteModel = async (
   apiKeyId: string,
   modelId: string,
 ): Promise<void> => {
-  // Import dynamically to avoid circular dependency
-  const { OPENROUTER_FAVORITE_MODELS } = await import("@voquill/voice-ai");
+  const previous = favoriteToggleQueues.get(apiKeyId) ?? Promise.resolve();
+  const task = previous.then(async () => {
+    const state = getAppState();
+    const apiKey = getRec(state.apiKeyById, apiKeyId);
+    if (!apiKey) return;
 
-  const state = getAppState();
-  const apiKey = getRec(state.apiKeyById, apiKeyId);
-  if (!apiKey) return;
+    const existingConfig = apiKey.openRouterConfig ?? {};
 
-  const existingConfig = apiKey.openRouterConfig ?? {};
+    // If user hasn't customized favorites yet, initialize from defaults
+    const favorites = existingConfig.favoriteModels ?? [
+      ...OPENROUTER_FAVORITE_MODELS,
+    ];
 
-  // If user hasn't customized favorites yet, initialize from defaults
-  const favorites = existingConfig.favoriteModels ?? [
-    ...OPENROUTER_FAVORITE_MODELS,
-  ];
+    const newFavorites = favorites.includes(modelId)
+      ? favorites.filter((id) => id !== modelId)
+      : [...favorites, modelId];
 
-  const newFavorites = favorites.includes(modelId)
-    ? favorites.filter((id) => id !== modelId)
-    : [...favorites, modelId];
+    const newConfig: OpenRouterConfig = {
+      ...existingConfig,
+      favoriteModels: newFavorites,
+    };
 
-  const newConfig: OpenRouterConfig = {
-    ...existingConfig,
-    favoriteModels: newFavorites,
-  };
-
-  await updateApiKey({
-    id: apiKeyId,
-    openRouterConfig: newConfig,
+    await updateApiKey({
+      id: apiKeyId,
+      openRouterConfig: newConfig,
+    });
   });
+
+  const queueEntry = task.catch(() => {});
+  favoriteToggleQueues.set(apiKeyId, queueEntry);
+
+  try {
+    await task;
+  } finally {
+    if (favoriteToggleQueues.get(apiKeyId) === queueEntry) {
+      favoriteToggleQueues.delete(apiKeyId);
+    }
+  }
 };
 
 /**
