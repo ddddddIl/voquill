@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  OPENROUTER_APP_NAME,
+  OPENROUTER_APP_URL,
+  OPENROUTER_BASE_URL,
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  openrouterTranscribeAudio,
+} from "../src/openrouter.utils";
+
+const audioBuffer = (bytes: number[]) => new Uint8Array(bytes).buffer;
+
+const jsonResponse = (body: unknown, init?: ResponseInit) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+
+describe("openrouterTranscribeAudio", () => {
+  it("transcribes audio with prompt and language", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      jsonResponse({ text: "hello world" }),
+    );
+
+    const result = await openrouterTranscribeAudio({
+      apiKey: " test-key ",
+      blob: audioBuffer([1, 2, 3, 4]),
+      ext: ".WEBM",
+      prompt: "greeting",
+      language: "en",
+      customFetch,
+    });
+
+    expect(result).toEqual({ text: "hello world" });
+    expect(customFetch).toHaveBeenCalledTimes(1);
+
+    const [url, init] = customFetch.mock.calls[0];
+    expect(url).toBe(`${OPENROUTER_BASE_URL}/audio/transcriptions`);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({
+      Authorization: "Bearer test-key",
+      "Content-Type": "application/json",
+      "HTTP-Referer": OPENROUTER_APP_URL,
+      "X-Title": OPENROUTER_APP_NAME,
+    });
+
+    const body = JSON.parse(init.body);
+    expect(body).toEqual({
+      model: OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+      input_audio: {
+        data: Buffer.from([1, 2, 3, 4]).toString("base64"),
+        format: "webm",
+      },
+      prompt: "greeting",
+      language: "en",
+    });
+  });
+
+  it("ignores language auto", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "transcribed" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([5, 6]),
+      ext: "mp3",
+      language: "auto",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("language");
+    expect(body).not.toHaveProperty("prompt");
+  });
+
+  it("uses the provided model when specified", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      model: "custom/model",
+      blob: audioBuffer([9]),
+      ext: "wav",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body.model).toBe("custom/model");
+  });
+
+  it("throws with status code and response text on HTTP error", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response("rate limited", { status: 429, statusText: "Too Many Requests" }),
+      );
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/429.*rate limited/);
+  });
+
+  it("throws when the response is missing text", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({}));
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/missing text/);
+  });
+
+  it("throws when the response text is empty", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "" }));
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/missing text/);
+  });
+
+  it("encodes large audio buffers without overflowing the stack", async () => {
+    const bytes = new Uint8Array(1_000_000);
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = i % 256;
+    }
+
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "large audio" }));
+
+    const result = await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: bytes.buffer,
+      ext: "wav",
+      customFetch,
+    });
+
+    expect(result).toEqual({ text: "large audio" });
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    const decoded = Buffer.from(body.input_audio.data, "base64");
+    expect(decoded.length).toBe(bytes.length);
+    expect(decoded[0]).toBe(bytes[0]);
+    expect(decoded[bytes.length - 1]).toBe(bytes[bytes.length - 1]);
+  });
+});
