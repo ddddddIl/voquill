@@ -13,6 +13,8 @@ import {
   OPENLLM_BASE_URL,
   OPENLLM_MODELS,
   OPENROUTER_BASE_URL,
+  OPENROUTER_APP_NAME,
+  OPENROUTER_APP_URL,
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   XAI_TRANSCRIPTION_MODELS,
 } from "@voquill/voice-ai";
@@ -512,18 +514,33 @@ async function fetchOpenRouterTranscriptionModels(
   url: string,
   apiKey?: string,
 ): Promise<string[]> {
+  const headers: Record<string, string> = {
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-Title": OPENROUTER_APP_NAME,
+  };
+  const trimmedKey = apiKey?.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+
   try {
-    const headers: Record<string, string> = {};
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
     const response = await fetch(url, { headers });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      console.warn("Failed to fetch OpenRouter transcription models", {
+        url,
+        status: response.status,
+      });
+      return [];
+    }
     const payload = (await response.json()) as OpenRouterListResponse | null;
     const data: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
     const models = data.map(getOpenRouterModelId).filter(Boolean);
     return [...new Set(models)].sort();
-  } catch {
+  } catch (error) {
+    console.warn("Failed to fetch OpenRouter transcription models", {
+      url,
+      error,
+    });
     return [];
   }
 }
