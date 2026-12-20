@@ -181,7 +181,10 @@ export const updateOpenRouterProviderRouting = async (
     const current = normalizeOpenRouterProviderRouting(
       existingConfig.providerRouting,
     );
-    const next = typeof routing === "function" ? routing(current) : routing;
+    const next =
+      typeof routing === "function"
+        ? routing(current)
+        : { ...current, ...routing };
 
     return {
       ...existingConfig,

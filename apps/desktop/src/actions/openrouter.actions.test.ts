@@ -190,6 +190,30 @@ describe("updateOpenRouterProviderRouting", () => {
     ]);
   });
 
+  it("merges partial object updates without resetting existing fields", async () => {
+    seedKey({
+      providerRouting: {
+        order: ["openai"],
+        only: ["openai"],
+        allow_fallbacks: false,
+        data_collection: "allow",
+        zdr: true,
+      },
+    });
+
+    await updateOpenRouterProviderRouting(apiKeyId, {
+      data_collection: "deny",
+    });
+
+    expect(currentConfig()?.providerRouting).toEqual({
+      order: ["openai"],
+      only: ["openai"],
+      allow_fallbacks: false,
+      data_collection: "deny",
+      zdr: true,
+    });
+  });
+
   it("continues queued routing updates after a failure", async () => {
     seedKey();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

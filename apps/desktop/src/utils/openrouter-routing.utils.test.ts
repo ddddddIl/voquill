@@ -34,4 +34,17 @@ describe("normalizeOpenRouterProviderRouting", () => {
 
     expect(normalizeOpenRouterProviderRouting(routing)).toEqual(routing);
   });
+
+  it("falls back to deny for invalid data_collection values", () => {
+    expect(
+      normalizeOpenRouterProviderRouting({
+        data_collection:
+          "invalid" as OpenRouterProviderRouting["data_collection"],
+      }),
+    ).toEqual({
+      allow_fallbacks: true,
+      data_collection: "deny",
+      zdr: false,
+    });
+  });
 });
