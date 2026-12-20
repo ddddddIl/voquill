@@ -1181,7 +1181,10 @@ pub async fn api_key_update(
         key_suffix.as_deref(),
     )
     .await
-    .map_err(|err| err.to_string())?;
+    .map_err(|err| match err {
+        sqlx::Error::RowNotFound => "API key not found".to_string(),
+        err => err.to_string(),
+    })?;
 
     // Re-fetch the updated key to return fresh data
     let all_keys = crate::db::api_key_queries::fetch_api_keys(database.pool())
