@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 mod windows;
 
 #[cfg(target_os = "windows")]
-pub use windows::{safe_paste_with_fn, WindowsClipboardSnapshot};
+pub use windows::safe_paste_with_fn;
 
 static GLOBAL_CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
 
@@ -22,7 +22,9 @@ pub enum SafePasteError {
     SnapshotFailed(String),
     WriteFailed(String),
     PasteKeystrokeFailed,
-    ReadTimeout { restored: bool },
+    RestoreFailed(String),
+    ReadTimeoutRestored,
+    ReadTimeoutClipboardModified,
     Unknown(String),
 }
 
@@ -37,16 +39,19 @@ impl fmt::Display for SafePasteError {
             }
             Self::WriteFailed(message) => write!(f, "failed to write clipboard: {message}"),
             Self::PasteKeystrokeFailed => write!(f, "failed to send paste keystroke"),
-            Self::ReadTimeout { restored: true } => {
+            Self::RestoreFailed(message) => {
+                write!(f, "failed to restore original clipboard: {message}")
+            }
+            Self::ReadTimeoutRestored => {
                 write!(
                     f,
                     "timed out waiting for clipboard read; original clipboard restored"
                 )
             }
-            Self::ReadTimeout { restored: false } => {
+            Self::ReadTimeoutClipboardModified => {
                 write!(
                     f,
-                    "timed out waiting for clipboard read; clipboard was modified and left untouched"
+                    "timed out waiting for clipboard read; clipboard was modified by another application and left untouched"
                 )
             }
             Self::Unknown(message) => write!(f, "clipboard operation failed: {message}"),
