@@ -1,3 +1,4 @@
+use crate::platform::linux::input::{normalize_newlines, TypingNewlineMode};
 use crate::platform::paste_keybind::{parse_paste_keystroke, PasteKeystroke};
 use std::process::Command;
 use std::sync::Mutex;
@@ -146,15 +147,48 @@ pub(crate) fn simulate_copy_keystroke() -> Result<(), String> {
 
 // --- Public API ---
 
+fn ydotool_newline(mode: TypingNewlineMode) -> Result<(), String> {
+    if is_ydotool_v1() {
+        let args: &[&str] = match mode {
+            TypingNewlineMode::Enter => &["28:1", "28:0"],
+            TypingNewlineMode::ShiftEnter => &["42:1", "28:1", "28:0", "42:0"],
+            TypingNewlineMode::CtrlEnter => &["29:1", "28:1", "28:0", "29:0"],
+            TypingNewlineMode::AltEnter => &["56:1", "28:1", "28:0", "56:0"],
+            TypingNewlineMode::Space => return Ok(()),
+        };
+        ydotool_key(args)
+    } else {
+        let combo = match mode {
+            TypingNewlineMode::Enter => "enter",
+            TypingNewlineMode::ShiftEnter => "shift+enter",
+            TypingNewlineMode::CtrlEnter => "ctrl+enter",
+            TypingNewlineMode::AltEnter => "alt+enter",
+            TypingNewlineMode::Space => return Ok(()),
+        };
+        ydotool_key(&[combo])
+    }
+}
+
 pub fn type_text_into_focused_field(
     text: &str,
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
 ) -> Result<(), String> {
+    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
+}
+
+pub fn type_text_into_focused_field_with_newline(
+    text: &str,
+    delay_ms: u64,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+    newline_mode: &str,
+) -> Result<(), String> {
+    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }
 
+    let text = normalize_newlines(text);
     log::info!(
         "attempting to type text ({} chars) with {}ms delay",
         text.chars().count(),
@@ -168,18 +202,26 @@ pub fn type_text_into_focused_field(
                 return Err("Typing cancelled".into());
             }
 
-            let c_str = c.to_string();
-            let output = Command::new("ydotool")
-                .arg("type")
-                .arg(&c_str)
-                .output()
-                .map_err(|err| format!("ydotool type failed: {err}"))?;
+            if c == '\n' && newline_mode != TypingNewlineMode::Space {
+                ydotool_newline(newline_mode)?;
+            } else {
+                let c_str = if c == '\n' {
+                    " ".to_string()
+                } else {
+                    c.to_string()
+                };
+                let output = Command::new("ydotool")
+                    .arg("type")
+                    .arg(&c_str)
+                    .output()
+                    .map_err(|err| format!("ydotool type failed: {err}"))?;
 
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(format!(
-                    "ydotool type exited with non-zero status: {stderr}"
-                ));
+                if !output.status.success() {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    return Err(format!(
+                        "ydotool type exited with non-zero status: {stderr}"
+                    ));
+                }
             }
 
             if delay_ms > 0 {

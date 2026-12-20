@@ -1,3 +1,4 @@
+use crate::platform::linux::input::{normalize_newlines, TypingNewlineMode};
 use crate::platform::paste_keybind::{parse_paste_keystroke, PasteKeystroke};
 use enigo::{Enigo, Key, KeyboardControllable};
 use std::process::Command;
@@ -14,10 +15,21 @@ pub fn type_text_into_focused_field(
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
 ) -> Result<(), String> {
+    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
+}
+
+pub fn type_text_into_focused_field_with_newline(
+    text: &str,
+    delay_ms: u64,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+    newline_mode: &str,
+) -> Result<(), String> {
+    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }
 
+    let text = normalize_newlines(text);
     log::info!(
         "attempting to type text ({} chars) with {}ms delay",
         text.chars().count(),
@@ -36,7 +48,11 @@ pub fn type_text_into_focused_field(
             return Err("Typing cancelled".into());
         }
 
-        enigo.key_sequence(&c.to_string());
+        if c == '\n' {
+            send_newline(&mut enigo, newline_mode);
+        } else {
+            enigo.key_sequence(&c.to_string());
+        }
 
         if delay_ms > 0 {
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));
@@ -46,25 +62,36 @@ pub fn type_text_into_focused_field(
     Ok(())
 }
 
+fn send_newline(enigo: &mut Enigo, mode: TypingNewlineMode) {
+    match mode {
+        TypingNewlineMode::Enter => key_tap(enigo, Key::Return),
+        TypingNewlineMode::ShiftEnter => key_combo(enigo, Key::Shift, Key::Return),
+        TypingNewlineMode::CtrlEnter => key_combo(enigo, Key::Control, Key::Return),
+        TypingNewlineMode::AltEnter => key_combo(enigo, Key::Alt, Key::Return),
+        TypingNewlineMode::Space => key_tap(enigo, Key::Space),
+    }
+}
+
+fn key_tap(enigo: &mut Enigo, key: Key) {
+    enigo.key_down(key);
+    thread::sleep(Duration::from_millis(15));
+    enigo.key_up(key);
+}
+
+fn key_combo(enigo: &mut Enigo, modifier: Key, key: Key) {
+    enigo.key_down(modifier);
+    enigo.key_down(key);
+    thread::sleep(Duration::from_millis(15));
+    enigo.key_up(key);
+    enigo.key_up(modifier);
+}
+
 pub fn paste_text(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
 ) -> Result<(), String> {
-    paste_via_clipboard(text, keybind, skip_clipboard_restore).or_else(|err| {
-        log::warn!("Clipboard paste failed ({err}), falling back to simulated typing");
-        enigo_type_text(text)
-    })
-}
-
-fn enigo_type_text(text: &str) -> Result<(), String> {
-    let mut enigo = Enigo::new();
-    enigo.key_up(Key::Shift);
-    enigo.key_up(Key::Control);
-    enigo.key_up(Key::Alt);
-    thread::sleep(Duration::from_millis(30));
-    enigo.key_sequence(text);
-    Ok(())
+    paste_via_clipboard(text, keybind, skip_clipboard_restore)
 }
 
 fn xdotool_available() -> bool {

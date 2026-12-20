@@ -6,26 +6,72 @@ use super::accessibility;
 
 const KEY_A: CGKeyCode = 0;
 const KEY_C: CGKeyCode = 8;
-const KEY_SPACE: CGKeyCode = 49;
 const KEY_V: CGKeyCode = 9;
+const KEY_RETURN: CGKeyCode = 36;
+const KEY_TAB: CGKeyCode = 48;
+const KEY_SPACE: CGKeyCode = 49;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TypingNewlineMode {
+    Enter,
+    ShiftEnter,
+    CtrlEnter,
+    AltEnter,
+    Space,
+}
+
+impl TypingNewlineMode {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "enter" => Ok(Self::Enter),
+            "shift_enter" => Ok(Self::ShiftEnter),
+            "ctrl_enter" => Ok(Self::CtrlEnter),
+            "alt_enter" => Ok(Self::AltEnter),
+            "space" => Ok(Self::Space),
+            other => Err(format!("unsupported newline mode: {other}")),
+        }
+    }
+}
+
+fn normalize_newlines(text: &str) -> String {
+    if !text.contains('\r') {
+        return text.to_string();
+    }
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+fn event_source() -> Result<CGEventSource, String> {
+    CGEventSource::new(CGEventSourceStateID::Private)
+        .map_err(|_| "failed to create event source".to_string())
+}
 
 pub(crate) fn type_text_into_focused_field(
     text: &str,
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
 ) -> Result<(), String> {
+    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
+}
+
+pub(crate) fn type_text_into_focused_field_with_newline(
+    text: &str,
+    delay_ms: u64,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+    newline_mode: &str,
+) -> Result<(), String> {
+    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }
 
+    let text = normalize_newlines(text);
     log::info!(
         "attempting to type text ({} chars) with {}ms delay",
         text.chars().count(),
         delay_ms
     );
 
-    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
-        .map_err(|_| "failed to create event source")?;
+    let source = event_source()?;
 
     for c in text.chars() {
         if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
@@ -33,23 +79,10 @@ pub(crate) fn type_text_into_focused_field(
             return Err("Typing cancelled".into());
         }
 
-        if c == '\n' {
-            let key_down = CGEvent::new_keyboard_event(source.clone(), 36, true)
-                .map_err(|_| "failed to create return key-down event")?;
-            key_down.post(CGEventTapLocation::HID);
-            thread::sleep(Duration::from_millis(10));
-            let key_up = CGEvent::new_keyboard_event(source.clone(), 36, false)
-                .map_err(|_| "failed to create return key-up event")?;
-            key_up.post(CGEventTapLocation::HID);
-        } else {
-            let event = CGEvent::new_keyboard_event(source.clone(), 0, true)
-                .map_err(|_| "failed to create key event")?;
-            event.set_string(&c.to_string());
-            event.post(CGEventTapLocation::HID);
-            thread::sleep(Duration::from_millis(10));
-            let key_up = CGEvent::new_keyboard_event(source.clone(), 0, false)
-                .map_err(|_| "failed to create key-up event")?;
-            key_up.post(CGEventTapLocation::HID);
+        match c {
+            '\n' => post_newline(&source, newline_mode)?,
+            '\t' => post_keypress(&source, KEY_TAB, CGEventFlags::empty())?,
+            _ => post_char(&source, c)?,
         }
 
         if delay_ms > 0 {
@@ -57,6 +90,36 @@ pub(crate) fn type_text_into_focused_field(
         }
     }
 
+    Ok(())
+}
+
+fn post_newline(source: &CGEventSource, mode: TypingNewlineMode) -> Result<(), String> {
+    match mode {
+        TypingNewlineMode::Enter => post_keypress(source, KEY_RETURN, CGEventFlags::empty()),
+        TypingNewlineMode::ShiftEnter => {
+            post_keypress(source, KEY_RETURN, CGEventFlags::CGEventFlagShift)
+        }
+        TypingNewlineMode::CtrlEnter => {
+            post_keypress(source, KEY_RETURN, CGEventFlags::CGEventFlagControl)
+        }
+        TypingNewlineMode::AltEnter => {
+            post_keypress(source, KEY_RETURN, CGEventFlags::CGEventFlagAlternate)
+        }
+        TypingNewlineMode::Space => post_char(source, ' '),
+    }
+}
+
+fn post_char(source: &CGEventSource, c: char) -> Result<(), String> {
+    let event = CGEvent::new_keyboard_event(source.clone(), 0, true)
+        .map_err(|_| "failed to create key event")?;
+    event.set_flags(CGEventFlags::empty());
+    event.set_string(&c.to_string());
+    event.post(CGEventTapLocation::HID);
+    thread::sleep(Duration::from_millis(10));
+    let key_up = CGEvent::new_keyboard_event(source.clone(), 0, false)
+        .map_err(|_| "failed to create key-up event")?;
+    key_up.set_flags(CGEventFlags::empty());
+    key_up.post(CGEventTapLocation::HID);
     Ok(())
 }
 
@@ -111,26 +174,7 @@ fn paste_via_clipboard(text: &str, skip_clipboard_restore: bool) -> Result<(), S
 }
 
 pub(crate) fn simulate_cmd_c() -> Result<(), String> {
-    // Use a private event source so physically-held modifier keys (e.g. Fn from the
-    // hotkey combo) don't contaminate the synthetic Cmd+C event.
-    let source = CGEventSource::new(CGEventSourceStateID::Private)
-        .map_err(|_| "failed to create event source")?;
-
-    let flags = CGEventFlags::CGEventFlagCommand;
-
-    let key_down = CGEvent::new_keyboard_event(source.clone(), KEY_C, true)
-        .map_err(|_| "failed to create key-down event")?;
-    key_down.set_flags(flags);
-    key_down.post(CGEventTapLocation::HID);
-
-    thread::sleep(Duration::from_millis(10));
-
-    let key_up = CGEvent::new_keyboard_event(source, KEY_C, false)
-        .map_err(|_| "failed to create key-up event")?;
-    key_up.set_flags(flags);
-    key_up.post(CGEventTapLocation::HID);
-
-    Ok(())
+    simulate_keypress(KEY_C, CGEventFlags::CGEventFlagCommand)
 }
 
 pub(crate) fn simulate_cmd_v() -> Result<(), String> {
@@ -142,9 +186,15 @@ pub(crate) fn simulate_cmd_a() -> Result<(), String> {
 }
 
 fn simulate_keypress(key_code: CGKeyCode, flags: CGEventFlags) -> Result<(), String> {
-    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
-        .map_err(|_| "failed to create event source")?;
+    let source = event_source()?;
+    post_keypress(&source, key_code, flags)
+}
 
+fn post_keypress(
+    source: &CGEventSource,
+    key_code: CGKeyCode,
+    flags: CGEventFlags,
+) -> Result<(), String> {
     let key_down = CGEvent::new_keyboard_event(source.clone(), key_code, true)
         .map_err(|_| "failed to create key-down event")?;
     key_down.set_flags(flags);
@@ -152,7 +202,7 @@ fn simulate_keypress(key_code: CGKeyCode, flags: CGEventFlags) -> Result<(), Str
 
     thread::sleep(Duration::from_millis(10));
 
-    let key_up = CGEvent::new_keyboard_event(source, key_code, false)
+    let key_up = CGEvent::new_keyboard_event(source.clone(), key_code, false)
         .map_err(|_| "failed to create key-up event")?;
     key_up.set_flags(flags);
     key_up.post(CGEventTapLocation::HID);
