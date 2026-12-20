@@ -424,6 +424,21 @@ const ModelPickerForProvider = ({
     );
   }
 
+  if (apiKey.provider === "openrouter" && context === "transcription") {
+    return (
+      <Box onClick={(e) => e.stopPropagation()}>
+        <GenericModelPicker
+          apiKey={apiKey}
+          context={context}
+          currentModel={currentModel}
+          onModelChange={onModelChange}
+          disabled={disabled}
+        />
+        <OpenRouterProviderRouting apiKeyId={apiKey.id} disabled={disabled} />
+      </Box>
+    );
+  }
+
   if (apiKey.provider === "ollama" && context === "post-processing") {
     return (
       <Box onClick={(e) => e.stopPropagation()}>

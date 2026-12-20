@@ -20,14 +20,16 @@ import {
   Typography,
 } from "@mui/material";
 import { OpenRouterProviderRouting as ProviderRoutingType } from "@voquill/types";
+import { getRec } from "@voquill/utilities";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import {
-  getOpenRouterConfigForKey,
   loadOpenRouterProviders,
   updateOpenRouterProviderRouting,
 } from "../../actions/openrouter.actions";
 import { useAppStore } from "../../store";
+
+type RoutingWithZdr = ProviderRoutingType & { zdr?: boolean };
 
 type OpenRouterProviderRoutingProps = {
   apiKeyId: string;
@@ -54,13 +56,17 @@ export const OpenRouterProviderRouting = ({
     }
   }, [expanded, providersStatus]);
 
-  // Get current config
-  const config = getOpenRouterConfigForKey(apiKeyId);
-  const routing = config?.providerRouting ?? {};
+  const routing: RoutingWithZdr =
+    useAppStore(
+      (state) =>
+        getRec(state.apiKeyById, apiKeyId)?.openRouterConfig?.providerRouting ??
+        null,
+    ) ?? {};
 
   const providerOrder = routing.order ?? [];
   const allowFallbacks = routing.allow_fallbacks ?? true;
-  const dataCollection = routing.data_collection ?? "allow";
+  const dataCollection = routing.data_collection ?? "deny";
+  const zdr = routing.zdr ?? false;
 
   // Available providers not yet in the order list
   const availableToAdd = useMemo(() => {
@@ -95,7 +101,7 @@ export const OpenRouterProviderRouting = ({
   }, [disabled]);
 
   const saveRouting = useCallback(
-    async (newRouting: ProviderRoutingType) => {
+    async (newRouting: RoutingWithZdr) => {
       setSaving(true);
       try {
         await updateOpenRouterProviderRouting(apiKeyId, newRouting);
@@ -167,6 +173,16 @@ export const OpenRouterProviderRouting = ({
     [routing, saveRouting],
   );
 
+  const handleZdrChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      void saveRouting({
+        ...routing,
+        zdr: event.target.checked,
+      });
+    },
+    [routing, saveRouting],
+  );
+
   return (
     <Box sx={{ mt: 1.5 }}>
       {/* Collapsed header */}
@@ -217,7 +233,6 @@ export const OpenRouterProviderRouting = ({
             mt: 1,
             p: 2,
             opacity: saving ? 0.7 : 1,
-            pointerEvents: saving ? "none" : "auto",
           }}
         >
           <Stack spacing={2.5}>
@@ -322,6 +337,30 @@ export const OpenRouterProviderRouting = ({
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       <FormattedMessage defaultMessage="Use other providers if preferred ones are unavailable" />
+                    </Typography>
+                  </Box>
+                }
+                sx={{ alignItems: "flex-start", ml: 0 }}
+              />
+            </Box>
+
+            {/* Zero Data Retention */}
+            <Box>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={zdr}
+                    onChange={handleZdrChange}
+                    size="small"
+                  />
+                }
+                label={
+                  <Box>
+                    <Typography variant="body2">
+                      <FormattedMessage defaultMessage="Zero Data Retention (ZDR)" />
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      <FormattedMessage defaultMessage="Only use providers that do not retain data" />
                     </Typography>
                   </Box>
                 }
