@@ -1,3 +1,4 @@
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { OpenRouterConfig, OpenRouterProviderRouting } from "@voquill/types";
 import {
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
@@ -11,6 +12,8 @@ import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.
 import { updateApiKey } from "./api-key.actions";
 
 const configUpdateQueues = new Map<string, Promise<void>>();
+let modelsRequestId = 0;
+let loadedModelsKeyId: string | null = null;
 
 const enqueueOpenRouterConfigUpdate = async (
   apiKeyId: string,
@@ -42,17 +45,43 @@ const enqueueOpenRouterConfigUpdate = async (
 
 /**
  * Load models from OpenRouter API.
- * Uses the currently selected API key for post-processing.
+ * Uses the provided API key or falls back to the selected post-processing key.
  */
-export const loadOpenRouterModels = async (): Promise<void> => {
+export const loadOpenRouterModels = async (
+  apiKeyId?: string,
+  force = false,
+): Promise<void> => {
   const state = getAppState();
-  const apiKeyId = state.settings.aiPostProcessing.selectedApiKeyId;
-  const apiKey = apiKeyId ? getRec(state.apiKeyById, apiKeyId) : null;
+  const targetApiKeyId =
+    apiKeyId ?? state.settings.aiPostProcessing.selectedApiKeyId;
+  const apiKey = targetApiKeyId
+    ? getRec(state.apiKeyById, targetApiKeyId)
+    : null;
 
-  if (!apiKey || apiKey.provider !== "openrouter" || !apiKey.keyFull) {
+  if (
+    !targetApiKeyId ||
+    !apiKey ||
+    apiKey.provider !== "openrouter" ||
+    !apiKey.keyFull
+  ) {
+    modelsRequestId += 1;
+    loadedModelsKeyId = null;
+    produceAppState((draft) => {
+      draft.settings.openRouterModels = [];
+      draft.settings.openRouterModelsStatus = "error";
+    });
     return;
   }
 
+  if (
+    !force &&
+    state.settings.openRouterModelsStatus === "success" &&
+    loadedModelsKeyId === targetApiKeyId
+  ) {
+    return;
+  }
+
+  const requestId = ++modelsRequestId;
   produceAppState((draft) => {
     draft.settings.openRouterModelsStatus = "loading";
   });
@@ -61,13 +90,23 @@ export const loadOpenRouterModels = async (): Promise<void> => {
     const repo = getOpenRouterRepo(apiKey.keyFull);
     const models = await repo.fetchModels();
 
+    if (requestId !== modelsRequestId) {
+      return;
+    }
+
+    loadedModelsKeyId = targetApiKeyId;
     produceAppState((draft) => {
       draft.settings.openRouterModels = models;
       draft.settings.openRouterModelsStatus = "success";
     });
   } catch (error) {
+    if (requestId !== modelsRequestId) {
+      return;
+    }
+    loadedModelsKeyId = null;
     console.error("Failed to load OpenRouter models:", error);
     produceAppState((draft) => {
+      draft.settings.openRouterModels = [];
       draft.settings.openRouterModelsStatus = "error";
     });
   }
@@ -78,10 +117,9 @@ export const loadOpenRouterModels = async (): Promise<void> => {
  * No API key required for this endpoint.
  */
 export const loadOpenRouterProviders = async (): Promise<void> => {
-  const state = getAppState();
+  const status = getAppState().settings.openRouterProvidersStatus;
 
-  // Don't refetch if already loaded
-  if (state.settings.openRouterProvidersStatus === "success") {
+  if (status === "success" || status === "loading") {
     return;
   }
 
@@ -90,7 +128,9 @@ export const loadOpenRouterProviders = async (): Promise<void> => {
   });
 
   try {
-    const { providers } = await openrouterFetchProviders();
+    const { providers } = await openrouterFetchProviders({
+      customFetch: tauriFetch,
+    });
 
     produceAppState((draft) => {
       draft.settings.openRouterProviders = providers;
@@ -117,6 +157,8 @@ export const setOpenRouterSearchQuery = (query: string): void => {
  * Clear the cached OpenRouter models.
  */
 export const clearOpenRouterModels = (): void => {
+  modelsRequestId += 1;
+  loadedModelsKeyId = null;
   produceAppState((draft) => {
     draft.settings.openRouterModels = [];
     draft.settings.openRouterModelsStatus = "idle";
@@ -124,17 +166,28 @@ export const clearOpenRouterModels = (): void => {
   });
 };
 
+export type OpenRouterProviderRoutingUpdate =
+  | OpenRouterProviderRouting
+  | ((current: OpenRouterProviderRouting) => OpenRouterProviderRouting);
+
 /**
  * Update the provider routing configuration for an OpenRouter API key.
  */
 export const updateOpenRouterProviderRouting = async (
   apiKeyId: string,
-  routing: OpenRouterProviderRouting,
+  routing: OpenRouterProviderRoutingUpdate,
 ): Promise<void> => {
-  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => ({
-    ...existingConfig,
-    providerRouting: normalizeOpenRouterProviderRouting(routing),
-  }));
+  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => {
+    const current = normalizeOpenRouterProviderRouting(
+      existingConfig.providerRouting,
+    );
+    const next = typeof routing === "function" ? routing(current) : routing;
+
+    return {
+      ...existingConfig,
+      providerRouting: normalizeOpenRouterProviderRouting(next),
+    };
+  });
 };
 
 export type OpenRouterFavoriteContext = "post-processing" | "transcription";
