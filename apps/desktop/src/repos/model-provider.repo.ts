@@ -488,6 +488,8 @@ export class SpeachesModelProviderRepo extends BaseModelProviderRepo {
 }
 
 const OPENROUTER_MODELS_URL = `${OPENROUTER_BASE_URL}/models`;
+const OPENROUTER_TRANSCRIPTION_MODELS_URL = `${OPENROUTER_BASE_URL}/models?output_modalities=transcription`;
+const OPENROUTER_AUDIO_TRANSCRIPTION_MODELS_URL = `${OPENROUTER_BASE_URL}/audio/transcriptions/models`;
 
 const OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS = [
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
@@ -500,43 +502,30 @@ type OpenRouterListResponse = {
   data?: unknown;
 };
 
-type OpenRouterModelEntry = {
-  id?: unknown;
-  architecture?: {
-    input_modalities?: unknown;
-  } | null;
-};
-
 function getOpenRouterModelId(model: unknown): string {
   if (typeof model !== "object" || model === null) return "";
-  const { id } = model as OpenRouterModelEntry;
+  const { id } = model as { id?: unknown };
   return typeof id === "string" ? id.trim() : "";
 }
 
-function isOpenRouterTranscriptionModel(model: unknown): boolean {
-  if (typeof model !== "object" || model === null) return false;
-  const { id, architecture } = model as OpenRouterModelEntry;
-  const modalities = architecture?.input_modalities;
-  if (
-    Array.isArray(modalities) &&
-    modalities.some(
-      (modality) =>
-        typeof modality === "string" && modality.toLowerCase() === "audio",
-    )
-  ) {
-    return true;
+async function fetchOpenRouterTranscriptionModels(
+  url: string,
+  apiKey?: string,
+): Promise<string[]> {
+  try {
+    const headers: Record<string, string> = {};
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    const response = await fetch(url, { headers });
+    if (!response.ok) return [];
+    const payload = (await response.json()) as OpenRouterListResponse | null;
+    const data: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
+    const models = data.map(getOpenRouterModelId).filter(Boolean);
+    return [...new Set(models)].sort();
+  } catch {
+    return [];
   }
-  if (typeof id !== "string") return false;
-  const tokens = id
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-  return tokens.some(
-    (token) =>
-      token === "stt" ||
-      token.startsWith("whisper") ||
-      token.startsWith("transcrib"),
-  );
 }
 
 export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
@@ -556,28 +545,17 @@ export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
   }
 
   async getTranscriptionModels(options: FetchModelsOptions): Promise<string[]> {
-    try {
-      const headers: Record<string, string> = {};
-      if (options.apiKey) {
-        headers.Authorization = `Bearer ${options.apiKey}`;
-      }
-      const response = await fetch(OPENROUTER_MODELS_URL, { headers });
-      if (!response.ok) {
-        return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
-      }
-      const payload = (await response.json()) as OpenRouterListResponse | null;
-      const data: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
-      const models = data
-        .filter(isOpenRouterTranscriptionModel)
-        .map(getOpenRouterModelId)
-        .filter(Boolean);
-      const unique = [...new Set(models)].sort();
-      return unique.length > 0
-        ? unique
-        : [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
-    } catch {
-      return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+    for (const url of [
+      OPENROUTER_TRANSCRIPTION_MODELS_URL,
+      OPENROUTER_AUDIO_TRANSCRIPTION_MODELS_URL,
+    ]) {
+      const models = await fetchOpenRouterTranscriptionModels(
+        url,
+        options.apiKey,
+      );
+      if (models.length > 0) return models;
     }
+    return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
   }
 }
 

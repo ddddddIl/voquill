@@ -6,6 +6,13 @@ vi.mock("@tauri-apps/plugin-http", () => ({ fetch: tauriFetch }));
 
 import { OpenRouterModelProviderRepo } from "./model-provider.repo";
 
+const apiKey = "sk-or-test";
+
+const PRIMARY_URL =
+  "https://openrouter.ai/api/v1/models?output_modalities=transcription";
+const SECONDARY_URL =
+  "https://openrouter.ai/api/v1/audio/transcriptions/models";
+
 const FALLBACK = [
   "microsoft/mai-transcribe-2.5",
   "openai/gpt-4o-mini-transcribe",
@@ -19,6 +26,14 @@ const okResponse = (body: unknown) => ({
   json: async () => body,
 });
 
+const errorResponse = (status = 500) => ({
+  ok: false,
+  status,
+  json: async () => ({}),
+});
+
+const authHeaders = { headers: { Authorization: `Bearer ${apiKey}` } };
+
 describe("OpenRouterModelProviderRepo", () => {
   afterEach(() => {
     tauriFetch.mockReset();
@@ -30,41 +45,41 @@ describe("OpenRouterModelProviderRepo", () => {
     ).toBe(true);
   });
 
-  it("filters audio and transcription models, dedupes and sorts them", async () => {
+  it("requests the transcription endpoint and returns all valid models, deduped and sorted", async () => {
     tauriFetch.mockResolvedValue(
       okResponse({
         data: [
-          { id: "openai/gpt-4o", architecture: { input_modalities: ["text"] } },
-          {
-            id: "google/gemini-2.5-flash",
-            architecture: { input_modalities: ["text", "audio"] },
-          },
-          { id: "openai/whisper-large-v3" },
           { id: "microsoft/mai-transcribe-2.5" },
-          { id: "openai/gpt-4o-mini-transcribe" },
-          { id: "openai/gpt-4o-mini-transcribe" },
-          { id: "acme/stt-v1" },
-          { id: "acme/distill-text" },
+          { id: "fish-audio/transcribe-2-pro:free" },
+          { id: "deepgram/nova-3" },
+          { id: "deepgram/nova-3" },
+          { id: "  openai/whisper-1  " },
+          { id: "google/chirp-3" },
+          null,
+          "not-an-object",
+          42,
+          { id: 123 },
+          { id: "" },
+          { id: "   " },
+          {},
         ],
       }),
     );
 
     const models =
       await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
+        apiKey,
       });
 
     expect(models).toEqual([
-      "acme/stt-v1",
-      "google/gemini-2.5-flash",
+      "deepgram/nova-3",
+      "fish-audio/transcribe-2-pro:free",
+      "google/chirp-3",
       "microsoft/mai-transcribe-2.5",
-      "openai/gpt-4o-mini-transcribe",
-      "openai/whisper-large-v3",
+      "openai/whisper-1",
     ]);
-    expect(tauriFetch).toHaveBeenCalledWith(
-      "https://openrouter.ai/api/v1/models",
-      { headers: { Authorization: "Bearer sk-or-test" } },
-    );
+    expect(tauriFetch).toHaveBeenCalledTimes(1);
+    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, authHeaders);
   });
 
   it("works without an api key and omits the authorization header", async () => {
@@ -78,162 +93,204 @@ describe("OpenRouterModelProviderRepo", () => {
       await new OpenRouterModelProviderRepo().getTranscriptionModels({});
 
     expect(models).toEqual(["openai/gpt-4o-transcribe"]);
-    expect(tauriFetch).toHaveBeenCalledWith(
-      "https://openrouter.ai/api/v1/models",
-      { headers: {} },
-    );
+    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, { headers: {} });
   });
 
-  it("falls back to known models when the response is not ok", async () => {
-    tauriFetch.mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({}),
-    });
+  it("falls back to the audio transcription endpoint when the primary endpoint returns non-2xx", async () => {
+    tauriFetch.mockResolvedValueOnce(errorResponse(503)).mockResolvedValueOnce(
+      okResponse({
+        data: [
+          { id: "deepgram/nova-3" },
+          { id: "microsoft/mai-transcribe-2.5" },
+        ],
+      }),
+    );
 
     const models =
       await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
+        apiKey,
+      });
+
+    expect(models).toEqual(["deepgram/nova-3", "microsoft/mai-transcribe-2.5"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint when the primary request fails", async () => {
+    tauriFetch
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [{ id: "fish-audio/transcribe-2-pro:free" }],
+        }),
+      );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(["fish-audio/transcribe-2-pro:free"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint when the primary endpoint returns an empty list", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(okResponse({ data: [] }))
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [{ id: "deepgram/nova-3" }],
+        }),
+      );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint when the primary response is invalid JSON", async () => {
+    tauriFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("Unexpected token");
+        },
+      })
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [{ id: "deepgram/nova-3" }],
+        }),
+      );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint when the primary data is malformed", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(okResponse({ data: "not-an-array" }))
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [{ id: "microsoft/mai-transcribe-2.5" }],
+        }),
+      );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(["microsoft/mai-transcribe-2.5"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint when the primary endpoint returns no valid models", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [null, "not-an-object", { id: 123 }, { id: "" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okResponse({
+          data: [{ id: "deepgram/nova-3" }],
+        }),
+      );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+  });
+
+  it("falls back to the audio transcription endpoint without an api key and omits the authorization header", async () => {
+    tauriFetch.mockResolvedValueOnce(errorResponse(500)).mockResolvedValueOnce(
+      okResponse({
+        data: [{ id: "deepgram/nova-3" }],
+      }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({});
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, { headers: {} });
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, {
+      headers: {},
+    });
+  });
+
+  it("falls back to default models when both endpoints fail", async () => {
+    tauriFetch.mockResolvedValue(errorResponse(500));
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
       });
 
     expect(models).toEqual(FALLBACK);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
   });
 
-  it("falls back to known models when the request fails", async () => {
+  it("falls back to default models when both requests throw", async () => {
     tauriFetch.mockRejectedValue(new Error("network error"));
 
     const models =
       await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
+        apiKey,
       });
 
     expect(models).toEqual(FALLBACK);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
   });
 
-  it("falls back when the api returns no transcription models", async () => {
+  it("falls back to default models when both endpoints return no valid models", async () => {
     tauriFetch.mockResolvedValue(
       okResponse({
-        data: [
-          { id: "openai/gpt-4o", architecture: { input_modalities: ["text"] } },
-        ],
+        data: [null, "not-an-object", 42, { id: 123 }, { id: "" }, { id: " " }],
       }),
     );
 
     const models =
       await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
+        apiKey,
       });
 
     expect(models).toEqual(FALLBACK);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("falls back when the api returns no data", async () => {
-    tauriFetch.mockResolvedValue(okResponse({}));
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
-      });
-
-    expect(models).toEqual(FALLBACK);
-  });
-
-  it("does not match non-transcription models containing stt-like substrings", async () => {
-    tauriFetch.mockResolvedValue(
-      okResponse({
-        data: [
-          { id: "acme/postt-processor" },
-          { id: "acme/assistant-chat" },
-          { id: "acme/tts-1" },
-          {
-            id: "acme/postt-tts",
-            architecture: { input_modalities: ["text"] },
-          },
-        ],
-      }),
-    );
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
-      });
-
-    expect(models).toEqual(FALLBACK);
-  });
-
-  it("matches mixed-case ids and Audio modalities", async () => {
-    tauriFetch.mockResolvedValue(
-      okResponse({
-        data: [
-          { id: "ACME/STT-V2" },
-          {
-            id: "Google/Gemini-2.5-Flash",
-            architecture: { input_modalities: ["Text", "Audio"] },
-          },
-          { id: "Acme/Whisper-Large-V3" },
-        ],
-      }),
-    );
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
-      });
-
-    expect(models).toEqual([
-      "ACME/STT-V2",
-      "Acme/Whisper-Large-V3",
-      "Google/Gemini-2.5-Flash",
-    ]);
-  });
-
-  it("falls back when data is not an array", async () => {
-    tauriFetch.mockResolvedValue(okResponse({ data: "not-an-array" }));
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
-      });
-
-    expect(models).toEqual(FALLBACK);
-  });
-
-  it("skips malformed entries instead of discarding the whole batch", async () => {
-    tauriFetch.mockResolvedValue(
-      okResponse({
-        data: [
-          null,
-          "not-an-object",
-          42,
-          { id: 123 },
-          {
-            id: "acme/bad-modalities",
-            architecture: { input_modalities: "audio" },
-          },
-          {
-            id: "acme/invalid-modality-items",
-            architecture: { input_modalities: [null, 5] },
-          },
-          { id: "acme/no-architecture" },
-          { id: "openai/whisper-1" },
-          {
-            id: "google/gemini-2.5-flash",
-            architecture: { input_modalities: ["text", "audio"] },
-          },
-        ],
-      }),
-    );
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
-      });
-
-    expect(models).toEqual(["google/gemini-2.5-flash", "openai/whisper-1"]);
-  });
-
-  it("falls back when reading the response body fails", async () => {
-    tauriFetch.mockResolvedValue({
+  it("falls back to default models when the secondary response is invalid JSON", async () => {
+    tauriFetch.mockResolvedValueOnce(errorResponse(500)).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => {
@@ -243,9 +300,24 @@ describe("OpenRouterModelProviderRepo", () => {
 
     const models =
       await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey: "sk-or-test",
+        apiKey,
       });
 
     expect(models).toEqual(FALLBACK);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to default models when the secondary data is not an array", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(okResponse({ data: [] }))
+      .mockResolvedValueOnce(okResponse({ data: { id: "deepgram/nova-3" } }));
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey,
+      });
+
+    expect(models).toEqual(FALLBACK);
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
   });
 });
