@@ -1,5 +1,5 @@
 import { invokeHandler } from "@voquill/functions";
-import { Nullable } from "@voquill/types";
+import { Nullable, OpenRouterProviderRouting } from "@voquill/types";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { batchAsync } from "@voquill/utilities";
 import {
@@ -427,11 +427,17 @@ export class OpenAITranscribeAudioRepo extends BaseTranscribeAudioRepo {
 export class OpenRouterTranscribeAudioRepo extends BaseTranscribeAudioRepo {
   private apiKey: string;
   private model: string;
+  private providerRouting?: OpenRouterProviderRouting;
 
-  constructor(apiKey: string, model: string | null) {
+  constructor(
+    apiKey: string,
+    model: string | null,
+    providerRouting?: OpenRouterProviderRouting,
+  ) {
     super();
     this.apiKey = apiKey;
     this.model = model ?? OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL;
+    this.providerRouting = providerRouting;
   }
 
   protected getSegmentDurationSec(): number {
@@ -458,6 +464,7 @@ export class OpenRouterTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       ext: "wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      providerRouting: this.providerRouting,
       customFetch: tauriFetch,
     });
 
