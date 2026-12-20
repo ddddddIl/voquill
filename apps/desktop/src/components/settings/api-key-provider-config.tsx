@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ApiKeyProvider } from "@voquill/types";
 import {
+  type CustomFetch,
   aldeaTestIntegration,
   assemblyaiTestIntegration,
   atlascloudTestIntegration,
@@ -76,17 +77,23 @@ function requireApiKey(apiKey: SettingsApiKey): string {
   return apiKey.keyFull;
 }
 
+type StandardTestFn = (args: {
+  apiKey: string;
+  customFetch?: CustomFetch;
+}) => Promise<boolean>;
+
 function standardTestConfig(
-  testFn: (args: { apiKey: string }) => Promise<boolean>,
+  testFn: StandardTestFn,
 ): ProviderFormConfig["testIntegration"] {
-  return (apiKey) => testFn({ apiKey: requireApiKey(apiKey) });
+  return (apiKey) =>
+    testFn({ apiKey: requireApiKey(apiKey), customFetch: tauriFetch });
 }
 
 const STANDARD_PROVIDERS: Record<
   string,
   {
     displayName: string;
-    testFn: (args: { apiKey: string }) => Promise<boolean>;
+    testFn: StandardTestFn;
   }
 > = {
   groq: { displayName: "Groq", testFn: groqTestIntegration },

@@ -14,7 +14,7 @@ export const isOpenRouterBaseUrl = (baseUrl?: string | null): boolean => {
 
   try {
     const parsed = new URL(baseUrl.trim());
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (parsed.protocol !== "https:") {
       return false;
     }
 

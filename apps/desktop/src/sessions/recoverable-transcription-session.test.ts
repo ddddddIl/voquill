@@ -144,6 +144,132 @@ describe("RecoverableTranscriptionSession", () => {
     );
   });
 
+  it("retries consecutive 429 responses up to the default attempts", async () => {
+    const transcribe = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error("OpenRouter transcription failed (429): rate limited"),
+      )
+      .mockRejectedValueOnce(
+        new Error("OpenRouter transcription failed (429): rate limited"),
+      )
+      .mockResolvedValueOnce(transcribeResult("third try"));
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
+
+    const pending = session.finalize(AUDIO);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const result = await pending;
+
+    expect(transcribe).toHaveBeenCalledTimes(3);
+    expect(result.rawTranscript).toBe("third try");
+    expect(result.failureReason).toBeUndefined();
+  });
+
+  it("honors retryAfterMs from the error object", async () => {
+    const error = Object.assign(
+      new Error("OpenRouter transcription failed (429): rate limited"),
+      { retryAfterMs: 4_000 },
+    );
+    const transcribe = vi
+      .fn()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce(transcribeResult("retried"));
+    const session = new RecoverableTranscriptionSession(null, {
+      transcribe,
+      retryDelayMs: 1_000,
+    });
+
+    const pending = session.finalize(AUDIO);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await pending;
+
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(result.rawTranscript).toBe("retried");
+  });
+
+  it("parses retry_after_seconds from the error text", async () => {
+    const transcribe = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'OpenRouter transcription failed (429): {"retry_after_seconds": 4}',
+        ),
+      )
+      .mockResolvedValueOnce(transcribeResult("retried"));
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
+
+    const pending = session.finalize(AUDIO);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await pending;
+
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(result.rawTranscript).toBe("retried");
+  });
+
+  it("parses Retry-After and caps the retry delay at 10 seconds", async () => {
+    const transcribe = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "OpenRouter transcription failed (429): Retry-After: 60 seconds",
+        ),
+      )
+      .mockResolvedValueOnce(transcribeResult("retried"));
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
+
+    const pending = session.finalize(AUDIO);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await pending;
+
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(result.rawTranscript).toBe("retried");
+  });
+
+  it.each([
+    "400 Bad Request",
+    "401 Unauthorized: invalid API key",
+    "403 Forbidden",
+  ])("does not retry a non-retryable client error: %s", async (message) => {
+    const transcribe = vi.fn(async () => {
+      throw new Error(message);
+    });
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
+
+    const result = await session.finalize(AUDIO);
+
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(result.rawTranscript).toBeNull();
+    expect(result.failureReason).toBe(message);
+    expect(result.warnings).toEqual([
+      `Transcription attempt 1 failed: ${message}`,
+    ]);
+  });
+
+  it("does not retry an error object marked with a 401 status", async () => {
+    const transcribe = vi.fn(async () => {
+      throw Object.assign(new Error("Unauthorized"), { status: 401 });
+    });
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
+
+    const result = await session.finalize(AUDIO);
+
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(result.failureReason).toBe("Unauthorized");
+  });
+
   it("reports a failure with the audio kept when every attempt fails", async () => {
     const inner = makeInner(async () => failedResult("dropped"));
     const transcribe = vi.fn(async () => {
@@ -340,7 +466,7 @@ describe("RecoverableTranscriptionSession", () => {
       expect(result.recovered).toBeUndefined();
     });
 
-    it("makes exactly two transcription attempts in total before reporting failure", async () => {
+    it("makes up to three transcription attempts by default before reporting failure", async () => {
       const transcribe = vi.fn(async () => {
         throw new Error("502 Bad Gateway");
       });
@@ -353,7 +479,7 @@ describe("RecoverableTranscriptionSession", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
 
-      expect(transcribe).toHaveBeenCalledTimes(2);
+      expect(transcribe).toHaveBeenCalledTimes(3);
       expect(result).toMatchObject({
         rawTranscript: null,
         failureReason: "502 Bad Gateway",
