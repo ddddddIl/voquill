@@ -13,6 +13,8 @@ pub async fn upsert_app_target(
     paste_keybind: Option<String>,
     insertion_method: Option<String>,
     typing_speed_ms: Option<i64>,
+    typing_newline_mode: Option<String>,
+    clipboard_exclude_history: Option<bool>,
 ) -> Result<AppTarget, sqlx::Error> {
     let existing_created_at =
         sqlx::query_scalar::<_, Option<String>>("SELECT created_at FROM app_targets WHERE id = ?1")
@@ -25,15 +27,17 @@ pub async fn upsert_app_target(
         .unwrap_or_else(|| Utc::now().to_rfc3339());
 
     sqlx::query(
-        "INSERT INTO app_targets (id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO app_targets (id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms, typing_newline_mode, clipboard_exclude_history)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            tone_id = excluded.tone_id,
            icon_path = excluded.icon_path,
            paste_keybind = excluded.paste_keybind,
            insertion_method = excluded.insertion_method,
-           typing_speed_ms = excluded.typing_speed_ms",
+           typing_speed_ms = excluded.typing_speed_ms,
+           typing_newline_mode = excluded.typing_newline_mode,
+           clipboard_exclude_history = excluded.clipboard_exclude_history",
     )
     .bind(id)
     .bind(name)
@@ -43,11 +47,13 @@ pub async fn upsert_app_target(
     .bind(paste_keybind)
     .bind(insertion_method)
     .bind(typing_speed_ms)
+    .bind(typing_newline_mode)
+    .bind(clipboard_exclude_history)
     .execute(&pool)
     .await?;
 
     let row = sqlx::query(
-        "SELECT id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms FROM app_targets WHERE id = ?1",
+        "SELECT id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms, typing_newline_mode, clipboard_exclude_history FROM app_targets WHERE id = ?1",
     )
         .bind(id)
         .fetch_one(&pool)
@@ -62,12 +68,14 @@ pub async fn upsert_app_target(
         paste_keybind: row.try_get("paste_keybind")?,
         insertion_method: row.try_get("insertion_method")?,
         typing_speed_ms: row.try_get("typing_speed_ms")?,
+        typing_newline_mode: row.try_get("typing_newline_mode")?,
+        clipboard_exclude_history: row.try_get("clipboard_exclude_history")?,
     })
 }
 
 pub async fn fetch_app_targets(pool: SqlitePool) -> Result<Vec<AppTarget>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms FROM app_targets ORDER BY created_at DESC",
+        "SELECT id, name, created_at, tone_id, icon_path, paste_keybind, insertion_method, typing_speed_ms, typing_newline_mode, clipboard_exclude_history FROM app_targets ORDER BY created_at DESC",
     )
     .fetch_all(&pool)
     .await?;
@@ -83,6 +91,8 @@ pub async fn fetch_app_targets(pool: SqlitePool) -> Result<Vec<AppTarget>, sqlx:
             paste_keybind: row.try_get("paste_keybind")?,
             insertion_method: row.try_get("insertion_method")?,
             typing_speed_ms: row.try_get("typing_speed_ms")?,
+            typing_newline_mode: row.try_get("typing_newline_mode")?,
+            clipboard_exclude_history: row.try_get("clipboard_exclude_history")?,
         });
     }
 
