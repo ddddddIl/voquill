@@ -12,7 +12,7 @@ type LocalApiKey = {
   keyFull?: string | null;
   transcriptionModel?: string | null;
   postProcessingModel?: string | null;
-  openrouterConfig?: string | null;
+  openRouterConfig?: string | null;
   baseUrl?: string | null;
   azureRegion?: string | null;
   includeV1Path?: boolean | null;
@@ -24,7 +24,8 @@ const parseOpenRouterConfig = (
   if (!configStr) return null;
   try {
     return JSON.parse(configStr) as OpenRouterConfig;
-  } catch {
+  } catch (error) {
+    console.warn("Failed to parse OpenRouter config", error);
     return null;
   }
 };
@@ -38,7 +39,7 @@ const fromLocalApiKey = (apiKey: LocalApiKey): ApiKey => ({
   keyFull: apiKey.keyFull ?? null,
   transcriptionModel: apiKey.transcriptionModel ?? null,
   postProcessingModel: apiKey.postProcessingModel ?? null,
-  openRouterConfig: parseOpenRouterConfig(apiKey.openrouterConfig),
+  openRouterConfig: parseOpenRouterConfig(apiKey.openRouterConfig),
   baseUrl: apiKey.baseUrl ?? null,
   azureRegion: apiKey.azureRegion ?? null,
   includeV1Path: apiKey.includeV1Path ?? null,
@@ -66,6 +67,13 @@ export type UpdateApiKeyPayload = {
   includeV1Path?: boolean | null;
 };
 
+type LocalApiKeyUpdateRequest = Omit<
+  UpdateApiKeyPayload,
+  "openRouterConfig"
+> & {
+  openRouterConfig?: string | null;
+};
+
 export abstract class BaseApiKeyRepo extends BaseRepo {
   abstract listApiKeys(): Promise<ApiKey[]>;
   abstract createApiKey(payload: CreateApiKeyPayload): Promise<ApiKey>;
@@ -87,7 +95,7 @@ export class LocalApiKeyRepo extends BaseApiKeyRepo {
   }
 
   async updateApiKey(payload: UpdateApiKeyPayload): Promise<ApiKey> {
-    const request = {
+    const request: LocalApiKeyUpdateRequest = {
       ...payload,
       openRouterConfig:
         payload.openRouterConfig !== undefined
