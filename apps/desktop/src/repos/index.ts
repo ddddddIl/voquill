@@ -121,6 +121,7 @@ import {
   NewServerTranscribeAudioRepo,
   OpenAICompatibleTranscribeAudioRepo,
   OpenAITranscribeAudioRepo,
+  OpenRouterTranscribeAudioRepo,
   SpeachesTranscribeAudioRepo,
   UnsupportedTranscribeAudioRepo,
   XaiTranscribeAudioRepo,
@@ -520,6 +521,11 @@ export const getTranscribeAudioRepo = (
       );
     } else if (prefs.provider === "groq") {
       repo = new GroqTranscribeAudioRepo(
+        prefs.apiKeyValue,
+        prefs.transcriptionModel,
+      );
+    } else if (prefs.provider === "openrouter") {
+      repo = new OpenRouterTranscribeAudioRepo(
         prefs.apiKeyValue,
         prefs.transcriptionModel,
       );

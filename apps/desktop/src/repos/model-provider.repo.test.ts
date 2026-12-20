@@ -137,4 +137,115 @@ describe("OpenRouterModelProviderRepo", () => {
 
     expect(models).toEqual(FALLBACK);
   });
+
+  it("does not match non-transcription models containing stt-like substrings", async () => {
+    tauriFetch.mockResolvedValue(
+      okResponse({
+        data: [
+          { id: "acme/postt-processor" },
+          { id: "acme/assistant-chat" },
+          { id: "acme/tts-1" },
+          {
+            id: "acme/postt-tts",
+            architecture: { input_modalities: ["text"] },
+          },
+        ],
+      }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "sk-or-test",
+      });
+
+    expect(models).toEqual(FALLBACK);
+  });
+
+  it("matches mixed-case ids and Audio modalities", async () => {
+    tauriFetch.mockResolvedValue(
+      okResponse({
+        data: [
+          { id: "ACME/STT-V2" },
+          {
+            id: "Google/Gemini-2.5-Flash",
+            architecture: { input_modalities: ["Text", "Audio"] },
+          },
+          { id: "Acme/Whisper-Large-V3" },
+        ],
+      }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "sk-or-test",
+      });
+
+    expect(models).toEqual([
+      "ACME/STT-V2",
+      "Acme/Whisper-Large-V3",
+      "Google/Gemini-2.5-Flash",
+    ]);
+  });
+
+  it("falls back when data is not an array", async () => {
+    tauriFetch.mockResolvedValue(okResponse({ data: "not-an-array" }));
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "sk-or-test",
+      });
+
+    expect(models).toEqual(FALLBACK);
+  });
+
+  it("skips malformed entries instead of discarding the whole batch", async () => {
+    tauriFetch.mockResolvedValue(
+      okResponse({
+        data: [
+          null,
+          "not-an-object",
+          42,
+          { id: 123 },
+          {
+            id: "acme/bad-modalities",
+            architecture: { input_modalities: "audio" },
+          },
+          {
+            id: "acme/invalid-modality-items",
+            architecture: { input_modalities: [null, 5] },
+          },
+          { id: "acme/no-architecture" },
+          { id: "openai/whisper-1" },
+          {
+            id: "google/gemini-2.5-flash",
+            architecture: { input_modalities: ["text", "audio"] },
+          },
+        ],
+      }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "sk-or-test",
+      });
+
+    expect(models).toEqual(["google/gemini-2.5-flash", "openai/whisper-1"]);
+  });
+
+  it("falls back when reading the response body fails", async () => {
+    tauriFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected token");
+      },
+    });
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "sk-or-test",
+      });
+
+    expect(models).toEqual(FALLBACK);
+  });
 });

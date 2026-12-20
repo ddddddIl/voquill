@@ -12,6 +12,8 @@ import {
   GEMINI_TRANSCRIPTION_MODELS,
   OPENLLM_BASE_URL,
   OPENLLM_MODELS,
+  OPENROUTER_BASE_URL,
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   XAI_TRANSCRIPTION_MODELS,
 } from "@voquill/voice-ai";
 import { fetch } from "@tauri-apps/plugin-http";
@@ -485,28 +487,38 @@ export class SpeachesModelProviderRepo extends BaseModelProviderRepo {
   }
 }
 
-const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+const OPENROUTER_MODELS_URL = `${OPENROUTER_BASE_URL}/models`;
 
 const OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS = [
-  "microsoft/mai-transcribe-2.5",
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   "openai/gpt-4o-mini-transcribe",
   "openai/gpt-4o-transcribe",
   "openai/whisper-1",
 ] as const;
 
 type OpenRouterListResponse = {
-  data?: Array<{
-    id?: string;
-    architecture?: { input_modalities?: string[] };
-  }>;
+  data?: unknown;
 };
 
-function isOpenRouterTranscriptionModel(model: {
-  id?: string;
-  architecture?: { input_modalities?: string[] };
-}): boolean {
-  const modalities = model.architecture?.input_modalities ?? [];
+type OpenRouterModelEntry = {
+  id?: unknown;
+  architecture?: {
+    input_modalities?: unknown;
+  } | null;
+};
+
+function getOpenRouterModelId(model: unknown): string {
+  if (typeof model !== "object" || model === null) return "";
+  const { id } = model as OpenRouterModelEntry;
+  return typeof id === "string" ? id.trim() : "";
+}
+
+function isOpenRouterTranscriptionModel(model: unknown): boolean {
+  if (typeof model !== "object" || model === null) return false;
+  const { id, architecture } = model as OpenRouterModelEntry;
+  const modalities = architecture?.input_modalities;
   if (
+    Array.isArray(modalities) &&
     modalities.some(
       (modality) =>
         typeof modality === "string" && modality.toLowerCase() === "audio",
@@ -514,7 +526,8 @@ function isOpenRouterTranscriptionModel(model: {
   ) {
     return true;
   }
-  const tokens = (model.id ?? "")
+  if (typeof id !== "string") return false;
+  const tokens = id
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
@@ -552,10 +565,11 @@ export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
       if (!response.ok) {
         return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
       }
-      const payload = (await response.json()) as OpenRouterListResponse;
-      const models = (payload.data ?? [])
+      const payload = (await response.json()) as OpenRouterListResponse | null;
+      const data: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
+      const models = data
         .filter(isOpenRouterTranscriptionModel)
-        .map((model) => (model.id ?? "").trim())
+        .map(getOpenRouterModelId)
         .filter(Boolean);
       const unique = [...new Set(models)].sort();
       return unique.length > 0
