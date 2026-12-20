@@ -276,6 +276,10 @@ pub struct AppTargetUpsertArgs {
     pub insertion_method: Option<String>,
     #[serde(default)]
     pub typing_speed_ms: Option<i64>,
+    #[serde(default)]
+    pub typing_newline_mode: Option<String>,
+    #[serde(default)]
+    pub clipboard_exclude_history: Option<bool>,
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -582,6 +586,8 @@ pub async fn app_target_upsert(
         args.paste_keybind,
         args.insertion_method,
         args.typing_speed_ms,
+        args.typing_newline_mode,
+        args.clipboard_exclude_history,
     )
     .await
     .map_err(|err| err.to_string())

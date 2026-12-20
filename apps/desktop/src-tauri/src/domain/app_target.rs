@@ -16,4 +16,8 @@ pub struct AppTarget {
     pub insertion_method: Option<String>,
     #[serde(default)]
     pub typing_speed_ms: Option<i64>,
+    #[serde(default)]
+    pub typing_newline_mode: Option<String>,
+    #[serde(default)]
+    pub clipboard_exclude_history: Option<bool>,
 }
