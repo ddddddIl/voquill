@@ -21,7 +21,7 @@ import {
 import type { OpenRouterProviderRouting as ProviderRoutingType } from "@voquill/types";
 import { getRec } from "@voquill/utilities";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   loadOpenRouterProviders,
   updateOpenRouterProviderRouting,
@@ -41,6 +41,7 @@ export const OpenRouterProviderRouting = ({
   apiKeyId,
   disabled = false,
 }: OpenRouterProviderRoutingProps) => {
+  const intl = useIntl();
   const [expanded, setExpanded] = useState(false);
 
   const providers = useAppStore((state) => state.settings.openRouterProviders);
@@ -286,6 +287,9 @@ export const OpenRouterProviderRouting = ({
                       <Stack direction="row" spacing={0.25}>
                         <IconButton
                           size="small"
+                          aria-label={intl.formatMessage({
+                            defaultMessage: "Move provider up",
+                          })}
                           disabled={disabled || index === 0}
                           onClick={() => handleMoveProvider(provider, "up")}
                           sx={{ p: 0.25 }}
@@ -294,6 +298,9 @@ export const OpenRouterProviderRouting = ({
                         </IconButton>
                         <IconButton
                           size="small"
+                          aria-label={intl.formatMessage({
+                            defaultMessage: "Move provider down",
+                          })}
                           disabled={
                             disabled || index === providerOrder.length - 1
                           }
@@ -308,6 +315,9 @@ export const OpenRouterProviderRouting = ({
                       </Typography>
                       <IconButton
                         size="small"
+                        aria-label={intl.formatMessage({
+                          defaultMessage: "Remove provider",
+                        })}
                         disabled={disabled}
                         onClick={() => handleRemoveProvider(provider)}
                         sx={{ p: 0.25 }}

@@ -21,16 +21,22 @@ import {
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   OPENROUTER_FAVORITE_MODELS,
 } from "@voquill/voice-ai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { Virtuoso } from "react-virtuoso";
 import {
-  loadOpenRouterModels,
   OpenRouterFavoriteContext,
-  setOpenRouterSearchQuery,
   toggleOpenRouterFavoriteModel,
 } from "../../actions/openrouter.actions";
 import { getModelProviderRepo } from "../../repos";
+import { getOpenRouterRepo } from "../../repos/openrouter.repo";
 import { useAppStore } from "../../store";
 import { getOpenRouterKeySignature } from "../../utils/openrouter.utils";
 
@@ -82,7 +88,7 @@ export const resolveOpenRouterFavoriteIds = (
     : new Set<string>(OPENROUTER_FAVORITE_MODELS);
 };
 
-type TranscriptionModelsStatus = "idle" | "loading" | "success" | "error";
+export type OpenRouterModelsStatus = "idle" | "loading" | "success" | "error";
 
 export type OpenRouterModelsLoadAttempt = {
   shouldLoad: boolean;
@@ -99,6 +105,101 @@ export const resolveOpenRouterModelsLoad = (
   }
   return { shouldLoad: true, attemptedKeySignature: keySignature };
 };
+
+export const loadOpenRouterPickerModels = (
+  context: OpenRouterFavoriteContext,
+  apiKeyFull: string | null,
+): Promise<PickerModel[]> => {
+  if (context === "transcription") {
+    return getModelProviderRepo("openrouter")
+      .getTranscriptionModels({ apiKey: apiKeyFull ?? undefined })
+      .then((modelIds) => modelIds.map((id) => ({ id, name: id })));
+  }
+  if (!apiKeyFull) {
+    return Promise.reject(new Error("Missing OpenRouter API key"));
+  }
+  return getOpenRouterRepo(apiKeyFull).fetchModels();
+};
+
+export type OpenRouterPickerModelsSnapshot = {
+  models: PickerModel[];
+  status: OpenRouterModelsStatus;
+};
+
+export class OpenRouterModelsLoader {
+  private requestId = 0;
+  private keySignature: string | null = null;
+  private loadedKeySignature: string | null = null;
+  private snapshot: OpenRouterPickerModelsSnapshot = {
+    models: [],
+    status: "idle",
+  };
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): OpenRouterPickerModelsSnapshot => this.snapshot;
+
+  private setSnapshot(next: OpenRouterPickerModelsSnapshot): void {
+    this.snapshot = next;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  ensureLoaded(
+    keySignature: string,
+    expanded: boolean,
+    fetchModels: () => Promise<PickerModel[]>,
+  ): void {
+    if (keySignature !== this.keySignature) {
+      this.keySignature = keySignature;
+      this.loadedKeySignature = null;
+      this.requestId += 1;
+      this.setSnapshot({ models: [], status: "idle" });
+    }
+
+    const attempt = resolveOpenRouterModelsLoad(
+      this.loadedKeySignature,
+      keySignature,
+      expanded,
+    );
+    if (!attempt.shouldLoad) {
+      return;
+    }
+
+    const requestId = ++this.requestId;
+    this.setSnapshot({ models: [], status: "loading" });
+
+    fetchModels()
+      .then((models) => {
+        if (requestId !== this.requestId) {
+          return;
+        }
+        this.loadedKeySignature = attempt.attemptedKeySignature;
+        this.setSnapshot({ models, status: "success" });
+      })
+      .catch((error) => {
+        if (requestId !== this.requestId) {
+          return;
+        }
+        console.error("Failed to load OpenRouter models:", error);
+        this.setSnapshot({ models: [], status: "error" });
+      });
+  }
+
+  retry(keySignature: string, fetchModels: () => Promise<PickerModel[]>): void {
+    this.loadedKeySignature = null;
+    this.ensureLoaded(keySignature, true, fetchModels);
+  }
+
+  cancel(): void {
+    this.requestId += 1;
+  }
+}
 
 export const ModelRow = ({
   model,
@@ -213,37 +314,22 @@ export const OpenRouterModelPicker = ({
   const intl = useIntl();
   const isTranscription = context === "transcription";
   const [expanded, setExpanded] = useState(false);
-  const [transcriptionModels, setTranscriptionModels] = useState<PickerModel[]>(
-    [],
+  const [searchQuery, setSearchQuery] = useState("");
+  const loaderRef = useRef<OpenRouterModelsLoader | null>(null);
+  if (!loaderRef.current) {
+    loaderRef.current = new OpenRouterModelsLoader();
+  }
+  const loader = loaderRef.current;
+  const { models, status: modelsStatus } = useSyncExternalStore(
+    loader.subscribe,
+    loader.getSnapshot,
+    loader.getSnapshot,
   );
-  const [transcriptionModelsStatus, setTranscriptionModelsStatus] =
-    useState<TranscriptionModelsStatus>("idle");
-  const [transcriptionRetryToken, setTranscriptionRetryToken] = useState(0);
-  const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const requestIdRef = useRef(0);
-  const keySignatureRef = useRef<string | null>(null);
-  const loadedKeySignatureRef = useRef<string | null>(null);
-  const attemptedKeySignatureRef = useRef<string | null>(null);
 
-  const storeModels = useAppStore((state) => state.settings.openRouterModels);
-  const storeModelsStatus = useAppStore(
-    (state) => state.settings.openRouterModelsStatus,
-  );
-  const storeSearchQuery = useAppStore(
-    (state) => state.settings.openRouterSearchQuery,
-  );
   const apiKeyFull = useAppStore(
     (state) => getRec(state.apiKeyById, apiKeyId)?.keyFull ?? null,
   );
   const keySignature = getOpenRouterKeySignature(apiKeyId, apiKeyFull);
-
-  const models: PickerModel[] = isTranscription
-    ? transcriptionModels
-    : storeModels;
-  const modelsStatus = isTranscription
-    ? transcriptionModelsStatus
-    : storeModelsStatus;
-  const searchQuery = isTranscription ? localSearchQuery : storeSearchQuery;
 
   const config = useAppStore(
     (state) => getRec(state.apiKeyById, apiKeyId)?.openRouterConfig ?? null,
@@ -309,73 +395,12 @@ export const OpenRouterModelPicker = ({
   }, [models, selectedModel]);
 
   useEffect(() => {
-    if (isTranscription) {
-      return;
-    }
-
-    if (keySignature !== keySignatureRef.current) {
-      keySignatureRef.current = keySignature;
-      attemptedKeySignatureRef.current = null;
-    }
-
-    const attempt = resolveOpenRouterModelsLoad(
-      attemptedKeySignatureRef.current,
-      keySignature,
-      expanded,
+    loader.ensureLoaded(keySignature, expanded, () =>
+      loadOpenRouterPickerModels(context, apiKeyFull),
     );
-    if (!attempt.shouldLoad) {
-      return;
-    }
+  }, [loader, keySignature, expanded, context, apiKeyFull]);
 
-    attemptedKeySignatureRef.current = attempt.attemptedKeySignature;
-    void loadOpenRouterModels(apiKeyId, true);
-  }, [isTranscription, expanded, apiKeyId, keySignature]);
-
-  useEffect(() => {
-    if (!isTranscription) {
-      return;
-    }
-
-    if (keySignature !== keySignatureRef.current) {
-      keySignatureRef.current = keySignature;
-      loadedKeySignatureRef.current = null;
-      requestIdRef.current += 1;
-      setTranscriptionModels([]);
-      setTranscriptionModelsStatus("idle");
-    }
-
-    if (!expanded || loadedKeySignatureRef.current === keySignature) {
-      return;
-    }
-
-    const currentRequestId = ++requestIdRef.current;
-    let cancelled = false;
-    setTranscriptionModelsStatus("loading");
-
-    getModelProviderRepo("openrouter")
-      .getTranscriptionModels({ apiKey: apiKeyFull ?? undefined })
-      .then((modelIds) => {
-        if (cancelled || requestIdRef.current !== currentRequestId) return;
-        loadedKeySignatureRef.current = keySignature;
-        setTranscriptionModels(modelIds.map((id) => ({ id, name: id })));
-        setTranscriptionModelsStatus("success");
-      })
-      .catch((error) => {
-        if (cancelled || requestIdRef.current !== currentRequestId) return;
-        console.error("Failed to load OpenRouter transcription models:", error);
-        setTranscriptionModelsStatus("error");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    isTranscription,
-    expanded,
-    apiKeyFull,
-    keySignature,
-    transcriptionRetryToken,
-  ]);
+  useEffect(() => () => loader.cancel(), [loader]);
 
   const handleExpand = useCallback(() => {
     if (!disabled) {
@@ -385,12 +410,8 @@ export const OpenRouterModelPicker = ({
 
   const handleCollapse = useCallback(() => {
     setExpanded(false);
-    if (isTranscription) {
-      setLocalSearchQuery("");
-    } else {
-      setOpenRouterSearchQuery("");
-    }
-  }, [isTranscription]);
+    setSearchQuery("");
+  }, []);
 
   const handleModelSelect = useCallback(
     (modelId: string) => {
@@ -421,26 +442,19 @@ export const OpenRouterModelPicker = ({
       if (disabled) {
         return;
       }
-      if (isTranscription) {
-        setLocalSearchQuery(event.target.value);
-      } else {
-        setOpenRouterSearchQuery(event.target.value);
-      }
+      setSearchQuery(event.target.value);
     },
-    [disabled, isTranscription],
+    [disabled],
   );
 
   const handleRetryModels = useCallback(() => {
     if (disabled) {
       return;
     }
-    if (isTranscription) {
-      loadedKeySignatureRef.current = null;
-      setTranscriptionRetryToken((value) => value + 1);
-      return;
-    }
-    void loadOpenRouterModels(apiKeyId, true);
-  }, [apiKeyId, disabled, isTranscription]);
+    loader.retry(keySignature, () =>
+      loadOpenRouterPickerModels(context, apiKeyFull),
+    );
+  }, [apiKeyFull, context, disabled, keySignature, loader]);
 
   const computeItemKey = useCallback(
     (_index: number, item: OpenRouterPickerListItem) =>

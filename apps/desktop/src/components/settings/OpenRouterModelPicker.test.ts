@@ -1,4 +1,4 @@
-import type { ApiKey } from "@voquill/types";
+import type { ApiKey, OpenRouterModel } from "@voquill/types";
 import {
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   OPENROUTER_FAVORITE_MODELS,
@@ -10,13 +10,15 @@ import { INITIAL_APP_STATE } from "../../state/app.state";
 import { produceAppState, setAppState } from "../../store";
 
 vi.mock("../../actions/openrouter.actions", () => ({
-  loadOpenRouterModels: vi.fn(),
-  setOpenRouterSearchQuery: vi.fn(),
   toggleOpenRouterFavoriteModel: vi.fn(),
 }));
 
 vi.mock("../../repos", () => ({
   getModelProviderRepo: vi.fn(),
+}));
+
+vi.mock("../../repos/openrouter.repo", () => ({
+  getOpenRouterRepo: vi.fn(),
 }));
 
 vi.mock("../../store", async (importOriginal) => {
@@ -38,14 +40,18 @@ vi.mock("react-intl", () => ({
   }),
 }));
 
+import { getModelProviderRepo } from "../../repos";
+import { getOpenRouterRepo } from "../../repos/openrouter.repo";
+import { getOpenRouterKeySignature } from "../../utils/openrouter.utils";
 import {
   getOpenRouterPickerItemKey,
+  loadOpenRouterPickerModels,
   ModelRow,
+  OpenRouterModelsLoader,
   OpenRouterModelPicker,
   resolveOpenRouterFavoriteIds,
   resolveOpenRouterModelsLoad,
 } from "./OpenRouterModelPicker";
-import { getOpenRouterKeySignature } from "../../utils/openrouter.utils";
 
 const renderWithIntl = (element: React.ReactElement) =>
   renderToStaticMarkup(element);
@@ -56,8 +62,17 @@ const seedKey = (apiKey: ApiKey) => {
   });
 };
 
+const flushPromises = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
+const pickerModel = (id: string) => ({ id, name: `Model ${id}` });
+
 beforeEach(() => {
   setAppState(INITIAL_APP_STATE, true);
+  vi.mocked(getModelProviderRepo).mockReset();
+  vi.mocked(getOpenRouterRepo).mockReset();
 });
 
 describe("resolveOpenRouterFavoriteIds", () => {
@@ -226,8 +241,181 @@ describe("resolveOpenRouterModelsLoad", () => {
   });
 });
 
+describe("loadOpenRouterPickerModels", () => {
+  it("loads post-processing models through the repo with the card's full key", async () => {
+    const models: OpenRouterModel[] = [
+      {
+        id: "openai/gpt-5",
+        name: "GPT-5",
+        context_length: 4096,
+        pricing: { prompt: "0", completion: "0" },
+      },
+    ];
+    const fetchModels = vi.fn(async () => models);
+    vi.mocked(getOpenRouterRepo).mockReturnValue({
+      fetchModels,
+      testConnection: async () => true,
+    });
+
+    const result = await loadOpenRouterPickerModels(
+      "post-processing",
+      "secret-key-a",
+    );
+
+    expect(getOpenRouterRepo).toHaveBeenCalledWith("secret-key-a");
+    expect(fetchModels).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(models);
+  });
+
+  it("loads transcription models through the transcription repo", async () => {
+    const getTranscriptionModels = vi.fn(async () => [
+      "openai/whisper-large-v3",
+    ]);
+    vi.mocked(getModelProviderRepo).mockReturnValue({
+      getTranscriptionModels,
+    } as unknown as ReturnType<typeof getModelProviderRepo>);
+
+    const result = await loadOpenRouterPickerModels(
+      "transcription",
+      "secret-key-b",
+    );
+
+    expect(getModelProviderRepo).toHaveBeenCalledWith("openrouter");
+    expect(getTranscriptionModels).toHaveBeenCalledWith({
+      apiKey: "secret-key-b",
+    });
+    expect(result).toEqual([
+      { id: "openai/whisper-large-v3", name: "openai/whisper-large-v3" },
+    ]);
+  });
+
+  it("rejects post-processing loads without a full key", async () => {
+    await expect(
+      loadOpenRouterPickerModels("post-processing", null),
+    ).rejects.toThrow("Missing OpenRouter API key");
+    expect(getOpenRouterRepo).not.toHaveBeenCalled();
+  });
+});
+
+describe("OpenRouterModelsLoader", () => {
+  const keyA = getOpenRouterKeySignature("key-a", "secret-a");
+  const keyB = getOpenRouterKeySignature("key-b", "secret-b");
+
+  it("keeps model lists and statuses independent across picker instances", async () => {
+    const loaderA = new OpenRouterModelsLoader();
+    const loaderB = new OpenRouterModelsLoader();
+    const modelsA = [pickerModel("model-a")];
+    const modelsB = [pickerModel("model-b")];
+    const fetchA = vi.fn(async () => modelsA);
+    const fetchB = vi.fn(async () => modelsB);
+
+    loaderA.ensureLoaded(keyA, true, fetchA);
+    loaderB.ensureLoaded(keyB, true, fetchB);
+    await flushPromises();
+
+    expect(loaderA.getSnapshot()).toEqual({
+      models: modelsA,
+      status: "success",
+    });
+    expect(loaderB.getSnapshot()).toEqual({
+      models: modelsB,
+      status: "success",
+    });
+
+    loaderA.ensureLoaded(keyA, false, fetchA);
+    loaderA.ensureLoaded(keyA, true, fetchA);
+
+    expect(fetchA).toHaveBeenCalledTimes(1);
+    expect(loaderA.getSnapshot()).toEqual({
+      models: modelsA,
+      status: "success",
+    });
+    expect(loaderB.getSnapshot()).toEqual({
+      models: modelsB,
+      status: "success",
+    });
+  });
+
+  it("isolates another key's failure and keeps the first key's models after collapse and re-expand", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const loaderA = new OpenRouterModelsLoader();
+    const loaderB = new OpenRouterModelsLoader();
+    const modelsA = [pickerModel("model-a")];
+    const fetchA = vi.fn(async () => modelsA);
+    const fetchB = vi.fn(async () => {
+      throw new Error("key B rejected");
+    });
+
+    loaderA.ensureLoaded(keyA, true, fetchA);
+    loaderB.ensureLoaded(keyB, true, fetchB);
+    await flushPromises();
+
+    expect(loaderA.getSnapshot()).toEqual({
+      models: modelsA,
+      status: "success",
+    });
+    expect(loaderB.getSnapshot()).toEqual({ models: [], status: "error" });
+
+    loaderA.ensureLoaded(keyA, false, fetchA);
+    loaderA.ensureLoaded(keyA, true, fetchA);
+    await flushPromises();
+
+    expect(fetchA).toHaveBeenCalledTimes(1);
+    expect(loaderA.getSnapshot()).toEqual({
+      models: modelsA,
+      status: "success",
+    });
+    expect(loaderB.getSnapshot()).toEqual({ models: [], status: "error" });
+
+    loaderB.retry(keyB, async () => [pickerModel("model-b")]);
+    await flushPromises();
+
+    expect(loaderB.getSnapshot()).toEqual({
+      models: [pickerModel("model-b")],
+      status: "success",
+    });
+    expect(loaderA.getSnapshot()).toEqual({
+      models: modelsA,
+      status: "success",
+    });
+    errorSpy.mockRestore();
+  });
+
+  it("clears old models on key switch and ignores stale responses", async () => {
+    const loader = new OpenRouterModelsLoader();
+    let resolveA!: (models: { id: string; name: string }[]) => void;
+    const promiseA = new Promise<{ id: string; name: string }[]>((resolve) => {
+      resolveA = resolve;
+    });
+    let resolveB!: (models: { id: string; name: string }[]) => void;
+    const promiseB = new Promise<{ id: string; name: string }[]>((resolve) => {
+      resolveB = resolve;
+    });
+
+    loader.ensureLoaded(keyA, true, () => promiseA);
+    expect(loader.getSnapshot().status).toBe("loading");
+
+    loader.ensureLoaded(keyB, true, () => promiseB);
+    expect(loader.getSnapshot()).toEqual({ models: [], status: "loading" });
+
+    resolveB([pickerModel("model-b")]);
+    await flushPromises();
+    expect(loader.getSnapshot()).toEqual({
+      models: [pickerModel("model-b")],
+      status: "success",
+    });
+
+    resolveA([pickerModel("model-a")]);
+    await flushPromises();
+    expect(loader.getSnapshot()).toEqual({
+      models: [pickerModel("model-b")],
+      status: "success",
+    });
+  });
+});
+
 describe("OpenRouterModelPicker", () => {
-  it("shows the selected model in the collapsed state", () => {
+  it("does not read the global cached model list for post-processing cards", () => {
     const apiKey: ApiKey = {
       id: "key-a",
       name: "OpenRouter",
@@ -239,8 +427,8 @@ describe("OpenRouterModelPicker", () => {
     produceAppState((draft) => {
       draft.settings.openRouterModels = [
         {
-          id: "openai/gpt-5",
-          name: "GPT-5",
+          id: "stale/model",
+          name: "Stale Global Model",
           context_length: 4096,
           pricing: { prompt: "0", completion: "0" },
         },
@@ -256,7 +444,8 @@ describe("OpenRouterModelPicker", () => {
       }),
     );
 
-    expect(html).toContain("GPT-5");
+    expect(html).not.toContain("Stale Global Model");
+    expect(html).toContain("openai/gpt-5");
   });
 
   it("renders the fallback model id when the model list is not loaded", () => {
