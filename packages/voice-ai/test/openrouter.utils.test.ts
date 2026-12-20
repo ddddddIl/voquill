@@ -135,6 +135,101 @@ describe("openrouterTranscribeAudio", () => {
     ).rejects.toThrow(/missing text/);
   });
 
+  it("throws when the response text is whitespace only", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "   \n\t" }));
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/missing text/);
+  });
+
+  it("throws when the response body is null", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse(null));
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/missing text/);
+  });
+
+  it("throws when the response body is not valid JSON", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("not json", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/invalid JSON/);
+  });
+
+  it("ignores language AUTO regardless of case", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "transcribed" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([5, 6]),
+      ext: "mp3",
+      language: "AUTO",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("language");
+  });
+
+  it("throws when ext is empty after normalization", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: ".",
+        customFetch,
+      }),
+    ).rejects.toThrow(/audio format/);
+    expect(customFetch).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a generic message when reading the error body fails", async () => {
+    const customFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: "Internal Server Error",
+      text: vi.fn().mockRejectedValue(new Error("stream broken")),
+    });
+
+    await expect(
+      openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }),
+    ).rejects.toThrow(/500.*Unknown error/);
+  });
+
   it("encodes large audio buffers without overflowing the stack", async () => {
     const bytes = new Uint8Array(1_000_000);
     for (let i = 0; i < bytes.length; i += 1) {

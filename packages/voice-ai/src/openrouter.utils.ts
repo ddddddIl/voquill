@@ -296,6 +296,10 @@ export const openrouterTranscribeAudio = async ({
 }: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
   const normalizedLanguage = language?.trim();
+  const normalizedExt = ext.trim().replace(/^\./, "").toLowerCase();
+  if (!normalizedExt) {
+    throw new Error("OpenRouter transcription requires a valid audio format");
+  }
   const requestBody: {
     model: string;
     input_audio: { data: string; format: string };
@@ -305,11 +309,11 @@ export const openrouterTranscribeAudio = async ({
     model,
     input_audio: {
       data: arrayBufferToBase64(blob),
-      format: ext.replace(/^\./, "").toLowerCase(),
+      format: normalizedExt,
     },
   };
 
-  if (normalizedLanguage && normalizedLanguage !== "auto") {
+  if (normalizedLanguage && normalizedLanguage.toLowerCase() !== "auto") {
     requestBody.language = normalizedLanguage;
   }
   if (prompt && prompt.trim()) {
@@ -331,18 +335,23 @@ export const openrouterTranscribeAudio = async ({
   );
 
   if (!response.ok) {
-    const errorText = await response.text();
+    const errorText = await response.text().catch(() => "Unknown error");
     throw new Error(
       `OpenRouter transcription failed (${response.status}): ${errorText}`,
     );
   }
 
-  const data = (await response.json()) as { text?: string };
-  if (!data.text) {
+  let data: { text?: unknown } | null;
+  try {
+    data = (await response.json()) as { text?: unknown } | null;
+  } catch {
+    throw new Error("OpenRouter transcription returned invalid JSON");
+  }
+  const text = typeof data?.text === "string" ? data.text : "";
+  if (!text.trim()) {
     throw new Error("OpenRouter transcription response is missing text");
   }
-
-  return { text: data.text };
+  return { text };
 };
 
 // ============================================================================
