@@ -485,27 +485,85 @@ export class SpeachesModelProviderRepo extends BaseModelProviderRepo {
   }
 }
 
+const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+
+const OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS = [
+  "microsoft/mai-transcribe-2.5",
+  "openai/gpt-4o-mini-transcribe",
+  "openai/gpt-4o-transcribe",
+  "openai/whisper-1",
+] as const;
+
+type OpenRouterListResponse = {
+  data?: Array<{
+    id?: string;
+    architecture?: { input_modalities?: string[] };
+  }>;
+};
+
+function isOpenRouterTranscriptionModel(model: {
+  id?: string;
+  architecture?: { input_modalities?: string[] };
+}): boolean {
+  const modalities = model.architecture?.input_modalities ?? [];
+  if (
+    modalities.some(
+      (modality) =>
+        typeof modality === "string" && modality.toLowerCase() === "audio",
+    )
+  ) {
+    return true;
+  }
+  const tokens = (model.id ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return tokens.some(
+    (token) =>
+      token === "stt" ||
+      token.startsWith("whisper") ||
+      token.startsWith("transcrib"),
+  );
+}
+
 export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
   supportsGenerativeTextModels(): boolean {
     return true;
   }
 
   supportsTranscriptionModels(): boolean {
-    return false;
+    return true;
   }
 
   async getGenerativeTextModels(
     options: FetchModelsOptions,
   ): Promise<string[]> {
     if (!options.apiKey) return [];
-    return fetchOpenAICompatibleModels(
-      "https://openrouter.ai/api/v1/models",
-      options.apiKey,
-    );
+    return fetchOpenAICompatibleModels(OPENROUTER_MODELS_URL, options.apiKey);
   }
 
-  async getTranscriptionModels(): Promise<string[]> {
-    return [];
+  async getTranscriptionModels(options: FetchModelsOptions): Promise<string[]> {
+    try {
+      const headers: Record<string, string> = {};
+      if (options.apiKey) {
+        headers.Authorization = `Bearer ${options.apiKey}`;
+      }
+      const response = await fetch(OPENROUTER_MODELS_URL, { headers });
+      if (!response.ok) {
+        return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+      }
+      const payload = (await response.json()) as OpenRouterListResponse;
+      const models = (payload.data ?? [])
+        .filter(isOpenRouterTranscriptionModel)
+        .map((model) => (model.id ?? "").trim())
+        .filter(Boolean);
+      const unique = [...new Set(models)].sort();
+      return unique.length > 0
+        ? unique
+        : [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+    } catch {
+      return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+    }
   }
 }
 
