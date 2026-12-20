@@ -29,6 +29,9 @@ export const OPENROUTER_FAVORITE_MODELS = [
  */
 export const OPENROUTER_DEFAULT_MODEL = "openai/gpt-4o-mini";
 
+export const OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL =
+  "microsoft/mai-transcribe-2.5";
+
 /**
  * Create OpenAI client configured for OpenRouter
  */
@@ -252,6 +255,103 @@ export const openrouterTestIntegration = async ({
 
   const content = response.choices[0]?.message?.content ?? "";
   return content.toLowerCase().includes("hello");
+};
+
+// ============================================================================
+// Transcribe Audio
+// ============================================================================
+
+export type OpenRouterTranscribeAudioArgs = {
+  apiKey: string;
+  model?: string;
+  blob: ArrayBuffer;
+  ext: string;
+  prompt?: string;
+  language?: string;
+  customFetch?: CustomFetch;
+};
+
+export type OpenRouterTranscribeAudioOutput = {
+  text: string;
+};
+
+const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+
+export const openrouterTranscribeAudio = async ({
+  apiKey,
+  model = OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  blob,
+  ext,
+  prompt,
+  language,
+  customFetch,
+}: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
+  const fetchFn = customFetch ?? globalThis.fetch;
+  const normalizedLanguage = language?.trim();
+  const normalizedExt = ext.trim().replace(/^\./, "").toLowerCase();
+  if (!normalizedExt) {
+    throw new Error("OpenRouter transcription requires a valid audio format");
+  }
+  const requestBody: {
+    model: string;
+    input_audio: { data: string; format: string };
+    language?: string;
+    prompt?: string;
+  } = {
+    model,
+    input_audio: {
+      data: arrayBufferToBase64(blob),
+      format: normalizedExt,
+    },
+  };
+
+  if (normalizedLanguage && normalizedLanguage.toLowerCase() !== "auto") {
+    requestBody.language = normalizedLanguage;
+  }
+  if (prompt && prompt.trim()) {
+    requestBody.prompt = prompt;
+  }
+
+  const response = await fetchFn(
+    `${OPENROUTER_BASE_URL}/audio/transcriptions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey.trim()}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": OPENROUTER_APP_URL,
+        "X-Title": OPENROUTER_APP_NAME,
+      },
+      body: JSON.stringify(requestBody),
+    },
+  );
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    throw new Error(
+      `OpenRouter transcription failed (${response.status}): ${errorText}`,
+    );
+  }
+
+  let data: { text?: unknown } | null;
+  try {
+    data = (await response.json()) as { text?: unknown } | null;
+  } catch {
+    throw new Error("OpenRouter transcription returned invalid JSON");
+  }
+  const text = typeof data?.text === "string" ? data.text : "";
+  if (!text.trim()) {
+    throw new Error("OpenRouter transcription response is missing text");
+  }
+  return { text };
 };
 
 // ============================================================================
