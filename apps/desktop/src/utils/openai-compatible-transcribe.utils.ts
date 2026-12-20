@@ -1,5 +1,8 @@
 import { fetch } from "@tauri-apps/plugin-http";
-import { isOpenRouterBaseUrl } from "./openai-compatible.utils";
+import {
+  buildOpenAICompatibleUrl,
+  isOpenRouterBaseUrl,
+} from "./openai-compatible.utils";
 
 export type OpenAICompatibleTranscriptionArgs = {
   baseUrl: string;
@@ -48,6 +51,7 @@ export const openaiCompatibleTranscribeAudio = async ({
   let response: Response;
 
   if (isOpenRouterBaseUrl(url)) {
+    const openRouterUrl = buildOpenAICompatibleUrl(url, true);
     headers["Content-Type"] = "application/json";
 
     const payload: Record<string, unknown> = {
@@ -65,7 +69,7 @@ export const openaiCompatibleTranscribeAudio = async ({
       payload.prompt = prompt;
     }
 
-    response = await fetch(`${url}/audio/transcriptions`, {
+    response = await fetch(`${openRouterUrl}/audio/transcriptions`, {
       method: "POST",
       body: JSON.stringify(payload),
       headers,

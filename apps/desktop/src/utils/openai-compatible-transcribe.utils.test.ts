@@ -72,7 +72,8 @@ describe("openaiCompatibleTranscribeAudio", () => {
         language: "auto",
       });
 
-      const [, init] = tauriFetch.mock.calls[0];
+      const [url, init] = tauriFetch.mock.calls[0];
+      expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
       expect(init.headers).toEqual({ "Content-Type": "application/json" });
       expect(JSON.parse(init.body)).toEqual({
         model: "openai/whisper-large-v3",
@@ -81,6 +82,33 @@ describe("openaiCompatibleTranscribeAudio", () => {
           format: "wav",
         },
       });
+    });
+
+    it("omits empty prompt and language strings", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "hola" }));
+      const blob = createAudio(8);
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/",
+        model: "openai/whisper-large-v3",
+        blob,
+        ext: "wav",
+        prompt: "",
+        language: "",
+      });
+
+      const [url, init] = tauriFetch.mock.calls[0];
+      expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
+      const payload = JSON.parse(init.body);
+      expect(payload).toEqual({
+        model: "openai/whisper-large-v3",
+        input_audio: {
+          data: Buffer.from(blob).toString("base64"),
+          format: "wav",
+        },
+      });
+      expect(payload).not.toHaveProperty("prompt");
+      expect(payload).not.toHaveProperty("language");
     });
 
     it("encodes large buffers without overflowing the call stack", async () => {

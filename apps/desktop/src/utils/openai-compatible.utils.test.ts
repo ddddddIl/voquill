@@ -12,6 +12,16 @@ describe("isOpenRouterBaseUrl", () => {
     expect(isOpenRouterBaseUrl("https://openrouter.ai/api/v1")).toBe(true);
     expect(isOpenRouterBaseUrl("https://api.openrouter.ai/v1")).toBe(true);
     expect(isOpenRouterBaseUrl("  https://OPENROUTER.AI/  ")).toBe(true);
+    expect(isOpenRouterBaseUrl("https://openrouter.ai:8443")).toBe(true);
+    expect(isOpenRouterBaseUrl("https://openrouter.ai.")).toBe(true);
+    expect(isOpenRouterBaseUrl("http://api.openrouter.ai./v1")).toBe(true);
+  });
+
+  it("rejects non-http protocols", () => {
+    expect(isOpenRouterBaseUrl("ftp://openrouter.ai")).toBe(false);
+    expect(isOpenRouterBaseUrl("file://openrouter.ai")).toBe(false);
+    expect(isOpenRouterBaseUrl("ws://openrouter.ai")).toBe(false);
+    expect(isOpenRouterBaseUrl("wss://openrouter.ai")).toBe(false);
   });
 
   it("rejects lookalike hosts, path matches, and empty values", () => {
@@ -74,9 +84,24 @@ describe("buildOpenAICompatibleUrl", () => {
     );
   });
 
-  it("respects includeV1Path for OpenRouter /api", () => {
+  it("respects includeV1Path for OpenRouter base paths", () => {
     expect(buildOpenAICompatibleUrl("https://openrouter.ai/api", false)).toBe(
       "https://openrouter.ai/api",
+    );
+    expect(buildOpenAICompatibleUrl("https://openrouter.ai/", false)).toBe(
+      "https://openrouter.ai/api",
+    );
+    expect(buildOpenAICompatibleUrl("https://openrouter.ai/v1", false)).toBe(
+      "https://openrouter.ai/api/v1",
+    );
+    expect(
+      buildOpenAICompatibleUrl("https://openrouter.ai/api/v1", false),
+    ).toBe("https://openrouter.ai/api/v1");
+  });
+
+  it("keeps explicit ports for OpenRouter urls", () => {
+    expect(buildOpenAICompatibleUrl("https://openrouter.ai:8443/")).toBe(
+      "https://openrouter.ai:8443/api/v1",
     );
   });
 

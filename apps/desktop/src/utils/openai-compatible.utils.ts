@@ -13,7 +13,12 @@ export const isOpenRouterBaseUrl = (baseUrl?: string | null): boolean => {
   }
 
   try {
-    const hostname = new URL(baseUrl.trim()).hostname.toLowerCase();
+    const parsed = new URL(baseUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
     return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
   } catch {
     return false;
