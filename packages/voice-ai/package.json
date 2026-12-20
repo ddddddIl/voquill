@@ -12,7 +12,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "test": "pnpm --dir ../utilities exec vitest run --root ../voice-ai --config ../voice-ai/vitest.config.ts"
   },
   "files": [
     "dist"

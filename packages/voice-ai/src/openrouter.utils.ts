@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { retry, countWords } from "@voquill/utilities";
+import { countWords } from "@voquill/utilities";
 import type {
   JsonResponse,
   LlmChatInput,
@@ -32,6 +32,82 @@ export const OPENROUTER_DEFAULT_MODEL = "openai/gpt-4o-mini";
 export const OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL =
   "microsoft/mai-transcribe-2.5";
 
+export const OPENROUTER_MAX_RETRY_AFTER_MS = 60_000;
+
+export class OpenRouterHttpError extends Error {
+  readonly status: number;
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, status: number, retryAfterMs?: number) {
+    super(message);
+    this.name = "OpenRouterHttpError";
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+const normalizeBaseUrl = (baseUrl?: string): string =>
+  (baseUrl?.trim() || OPENROUTER_BASE_URL).replace(/\/+$/, "");
+
+const buildHeaders = (
+  apiKey: string,
+  extraHeaders?: Record<string, string>,
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-Title": OPENROUTER_APP_NAME,
+    ...extraHeaders,
+  };
+  const trimmedKey = apiKey.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+  return headers;
+};
+
+const hasProviderRouting = (
+  providerRouting?: OpenRouterProviderRouting,
+): providerRouting is OpenRouterProviderRouting =>
+  Boolean(
+    providerRouting &&
+      Object.values(providerRouting).some((value) => value !== undefined),
+  );
+
+export const parseRetryAfterMs = (
+  headerValue: string | null | undefined,
+  now = Date.now(),
+): number | undefined => {
+  const trimmed = headerValue?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  let retryAfterMs: number;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    retryAfterMs = Number(trimmed) * 1000;
+  } else {
+    const timestamp = Date.parse(trimmed);
+    if (Number.isNaN(timestamp)) {
+      return undefined;
+    }
+    retryAfterMs = timestamp - now;
+  }
+
+  return Math.min(Math.max(0, retryAfterMs), OPENROUTER_MAX_RETRY_AFTER_MS);
+};
+
+const readRetryAfterHeader = (response: Response): string | null => {
+  const headers = response.headers;
+  if (!headers) {
+    return null;
+  }
+  if (typeof headers.get === "function") {
+    return headers.get("Retry-After") ?? headers.get("retry-after");
+  }
+  const record = headers as unknown as Record<string, string | undefined>;
+  return record["Retry-After"] ?? record["retry-after"] ?? null;
+};
+
 /**
  * Create OpenAI client configured for OpenRouter
  */
@@ -41,6 +117,7 @@ const createClient = (apiKey: string, customFetch?: CustomFetch) => {
     baseURL: OPENROUTER_BASE_URL,
     dangerouslyAllowBrowser: true,
     fetch: customFetch,
+    maxRetries: 0,
     defaultHeaders: {
       "HTTP-Referer": OPENROUTER_APP_URL,
       "X-Title": OPENROUTER_APP_NAME,
@@ -70,12 +147,8 @@ export const openrouterFetchModels = async ({
 }: OpenRouterFetchModelsArgs): Promise<OpenRouterFetchModelsOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
 
-  const response = await fetchFn(`${OPENROUTER_BASE_URL}/models`, {
-    headers: {
-      Authorization: `Bearer ${apiKey.trim()}`,
-      "HTTP-Referer": OPENROUTER_APP_URL,
-      "X-Title": OPENROUTER_APP_NAME,
-    },
+  const response = await fetchFn(`${normalizeBaseUrl()}/models`, {
+    headers: buildHeaders(apiKey),
   });
 
   if (!response.ok) {
@@ -109,11 +182,8 @@ export const openrouterFetchProviders = async ({
 }: OpenRouterFetchProvidersArgs = {}): Promise<OpenRouterFetchProvidersOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
 
-  const response = await fetchFn(`${OPENROUTER_BASE_URL}/providers`, {
-    headers: {
-      "HTTP-Referer": OPENROUTER_APP_URL,
-      "X-Title": OPENROUTER_APP_NAME,
-    },
+  const response = await fetchFn(`${normalizeBaseUrl()}/providers`, {
+    headers: buildHeaders(""),
   });
 
   if (!response.ok) {
@@ -158,62 +228,55 @@ export const openrouterGenerateTextResponse = async ({
   providerRouting,
   customFetch,
 }: OpenRouterGenerateTextArgs): Promise<OpenRouterGenerateTextOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const client = createClient(apiKey, customFetch);
+  const client = createClient(apiKey, customFetch);
 
-      const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
-      if (system) {
-        messages.push({ role: "system", content: system });
-      }
-      messages.push({ role: "user", content: prompt });
+  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
+  if (system) {
+    messages.push({ role: "system", content: system });
+  }
+  messages.push({ role: "user", content: prompt });
 
-      // Build the request with optional provider routing
-      const requestParams: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming & {
-        provider?: OpenRouterProviderRouting;
-      } = {
-        messages,
-        model,
-        temperature: 1,
-        max_tokens: 1024,
-        top_p: 1,
-        response_format: jsonResponse
-          ? {
-              type: "json_schema",
-              json_schema: {
-                name: jsonResponse.name,
-                description: jsonResponse.description,
-                schema: jsonResponse.schema,
-                strict: true,
-              },
-            }
-          : undefined,
-      };
+  const requestParams: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming & {
+    provider?: OpenRouterProviderRouting;
+  } = {
+    messages,
+    model,
+    temperature: 1,
+    max_tokens: 1024,
+    top_p: 1,
+    response_format: jsonResponse
+      ? {
+          type: "json_schema",
+          json_schema: {
+            name: jsonResponse.name,
+            description: jsonResponse.description,
+            schema: jsonResponse.schema,
+            strict: true,
+          },
+        }
+      : undefined,
+  };
 
-      // Add provider routing if specified
-      if (providerRouting) {
-        requestParams.provider = providerRouting;
-      }
+  if (hasProviderRouting(providerRouting)) {
+    requestParams.provider = providerRouting;
+  }
 
-      const response = await client.chat.completions.create(requestParams);
+  const response = await client.chat.completions.create(requestParams);
 
-      console.log("openrouter llm usage:", response.usage);
-      if (!response.choices || response.choices.length === 0) {
-        throw new Error("No response from OpenRouter");
-      }
+  console.log("openrouter llm usage:", response.usage);
+  if (!response.choices || response.choices.length === 0) {
+    throw new Error("No response from OpenRouter");
+  }
 
-      const result = response.choices[0].message.content;
-      if (!result) {
-        throw new Error("Content is empty");
-      }
+  const result = response.choices[0].message.content;
+  if (!result) {
+    throw new Error("Content is empty");
+  }
 
-      return {
-        text: result,
-        tokensUsed: response.usage?.total_tokens ?? countWords(result),
-      };
-    },
-  });
+  return {
+    text: result,
+    tokensUsed: response.usage?.total_tokens ?? countWords(result),
+  };
 };
 
 // ============================================================================
@@ -222,36 +285,35 @@ export const openrouterGenerateTextResponse = async ({
 
 export type OpenRouterTestIntegrationArgs = {
   apiKey: string;
+  baseUrl?: string;
   customFetch?: CustomFetch;
 };
 
 /**
- * Test if an OpenRouter API key is valid by making a simple chat completion.
+ * Test if an OpenRouter API key is valid by requesting the key endpoint.
  */
 export const openrouterTestIntegration = async ({
   apiKey,
+  baseUrl,
   customFetch,
 }: OpenRouterTestIntegrationArgs): Promise<boolean> => {
-  const client = createClient(apiKey, customFetch);
+  const fetchFn = customFetch ?? globalThis.fetch;
 
-  const response = await client.chat.completions.create({
-    messages: [
-      {
-        role: "user",
-        content: 'Reply with the single word "Hello."',
-      },
-    ],
-    model: OPENROUTER_DEFAULT_MODEL,
-    temperature: 0,
-    max_tokens: 32,
+  const response = await fetchFn(`${normalizeBaseUrl(baseUrl)}/key`, {
+    method: "GET",
+    headers: buildHeaders(apiKey),
   });
 
-  if (!response.choices || response.choices.length === 0) {
-    throw new Error("No response from OpenRouter");
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "");
+    const detail =
+      errorText.trim() || response.statusText || "Unknown error";
+    throw new Error(
+      `OpenRouter API key test failed (${response.status}): ${detail}`,
+    );
   }
 
-  const content = response.choices[0]?.message?.content ?? "";
-  return content.toLowerCase().includes("hello");
+  return true;
 };
 
 // ============================================================================
@@ -296,10 +358,7 @@ export const openrouterTranscribeAudio = async ({
   customFetch,
 }: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
-  const normalizedBaseUrl = (baseUrl?.trim() || OPENROUTER_BASE_URL).replace(
-    /\/+$/,
-    "",
-  );
+  const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
   const normalizedModel = model.trim();
   const normalizedPrompt = prompt?.trim();
   const normalizedLanguage = language?.trim();
@@ -327,22 +386,13 @@ export const openrouterTranscribeAudio = async ({
   if (normalizedPrompt) {
     requestBody.prompt = normalizedPrompt;
   }
-  if (
-    providerRouting &&
-    Object.values(providerRouting).some((value) => value !== undefined)
-  ) {
+  if (hasProviderRouting(providerRouting)) {
     requestBody.provider = providerRouting;
   }
 
-  const headers: Record<string, string> = {
+  const headers = buildHeaders(apiKey, {
     "Content-Type": "application/json",
-    "HTTP-Referer": OPENROUTER_APP_URL,
-    "X-Title": OPENROUTER_APP_NAME,
-  };
-  const trimmedKey = apiKey.trim();
-  if (trimmedKey) {
-    headers.Authorization = `Bearer ${trimmedKey}`;
-  }
+  });
 
   const response = await fetchFn(`${normalizedBaseUrl}/audio/transcriptions`, {
     method: "POST",
@@ -352,8 +402,10 @@ export const openrouterTranscribeAudio = async ({
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error");
-    throw new Error(
+    throw new OpenRouterHttpError(
       `OpenRouter transcription failed (${response.status}): ${errorText}`,
+      response.status,
+      parseRetryAfterMs(readRetryAfterHeader(response)),
     );
   }
 
@@ -390,10 +442,8 @@ export async function* openrouterStreamChat({
   customFetch,
 }: OpenRouterStreamChatArgs): AsyncGenerator<LlmStreamEvent> {
   const client = createClient(apiKey, customFetch);
-  const extraBody =
-    providerRouting &&
-    Object.values(providerRouting).some((value) => value !== undefined)
-      ? { provider: providerRouting }
-      : undefined;
+  const extraBody = hasProviderRouting(providerRouting)
+    ? { provider: providerRouting }
+    : undefined;
   yield* openaiCompatibleStreamChat(client, model, input, extraBody);
 }

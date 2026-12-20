@@ -5,8 +5,13 @@ import {
   OPENROUTER_APP_URL,
   OPENROUTER_BASE_URL,
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  OPENROUTER_MAX_RETRY_AFTER_MS,
+  OpenRouterHttpError,
+  openrouterGenerateTextResponse,
   openrouterStreamChat,
+  openrouterTestIntegration,
   openrouterTranscribeAudio,
+  parseRetryAfterMs,
 } from "../src/openrouter.utils";
 
 const audioBuffer = (bytes: number[]) => new Uint8Array(bytes).buffer;
@@ -16,6 +21,22 @@ const jsonResponse = (body: unknown, init?: ResponseInit) =>
     status: 200,
     headers: { "Content-Type": "application/json" },
     ...init,
+  });
+
+const chatCompletionResponse = () =>
+  jsonResponse({
+    id: "chatcmpl-1",
+    object: "chat.completion",
+    created: 0,
+    model: "openai/gpt-4o-mini",
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: "ok" },
+        finish_reason: "stop",
+      },
+    ],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
   });
 
 describe("openrouterTranscribeAudio", () => {
@@ -381,6 +402,80 @@ describe("openrouterTranscribeAudio", () => {
     expect(decoded[0]).toBe(bytes[0]);
     expect(decoded[bytes.length - 1]).toBe(bytes[bytes.length - 1]);
   });
+
+  it("preserves status and retryAfterMs in HTTP errors", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("rate limited", {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { "Retry-After": "2" },
+      }),
+    );
+
+    const error = await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(OpenRouterHttpError);
+    expect((error as OpenRouterHttpError).status).toBe(429);
+    expect((error as OpenRouterHttpError).retryAfterMs).toBe(2000);
+    expect((error as Error).message).toMatch(/429.*rate limited/);
+  });
+
+  it("parses Retry-After HTTP dates and caps retryAfterMs", async () => {
+    const baseTime = Date.parse("2026-01-01T00:00:00.000Z");
+    const future = new Date(baseTime + 15_000).toUTCString();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(baseTime);
+    try {
+      const customFetch = vi.fn().mockResolvedValue(
+        new Response("slow down", {
+          status: 429,
+          headers: { "Retry-After": future },
+        }),
+      );
+
+      const error = await openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }).catch((caught: unknown) => caught);
+
+      expect((error as OpenRouterHttpError).retryAfterMs).toBe(15_000);
+
+      vi.spyOn(Date, "now").mockReturnValue(now);
+      expect(parseRetryAfterMs("999999", baseTime)).toBe(
+        OPENROUTER_MAX_RETRY_AFTER_MS,
+      );
+      expect(parseRetryAfterMs("not-a-date", baseTime)).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("leaves retryAfterMs undefined when the header is absent", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("server error", {
+        status: 500,
+        statusText: "Internal Server Error",
+      }),
+    );
+
+    const error = await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(OpenRouterHttpError);
+    expect((error as OpenRouterHttpError).status).toBe(500);
+    expect((error as OpenRouterHttpError).retryAfterMs).toBeUndefined();
+  });
 });
 
 describe("openrouterStreamChat", () => {
@@ -483,5 +578,192 @@ describe("openrouterStreamChat", () => {
 
     const body = JSON.parse(customFetch.mock.calls[0][1].body);
     expect(body).not.toHaveProperty("provider");
+  });
+
+  it("omits provider when provider routing is an empty object", async () => {
+    const customFetch = vi.fn().mockResolvedValue(sseResponse());
+
+    for await (const _event of openrouterStreamChat({
+      apiKey: "key",
+      model: "openai/gpt-4o-mini",
+      input: { messages: [{ role: "user", content: "hello" }] },
+      providerRouting: {},
+      customFetch,
+    })) {
+      void _event;
+    }
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+});
+
+describe("openrouterTestIntegration", () => {
+  it("validates the key through the key endpoint", async () => {
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ data: { label: "test" } }));
+
+    const result = await openrouterTestIntegration({
+      apiKey: " test-key ",
+      customFetch,
+    });
+
+    expect(result).toBe(true);
+    expect(customFetch).toHaveBeenCalledTimes(1);
+
+    const [url, init] = customFetch.mock.calls[0];
+    expect(url).toBe(`${OPENROUTER_BASE_URL}/key`);
+    expect(init.method).toBe("GET");
+    expect(init.headers).toEqual({
+      Authorization: "Bearer test-key",
+      "HTTP-Referer": OPENROUTER_APP_URL,
+      "X-Title": OPENROUTER_APP_NAME,
+    });
+  });
+
+  it("normalizes a custom base url", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ data: {} }));
+
+    await openrouterTestIntegration({
+      apiKey: "key",
+      baseUrl: " https://proxy.example.com/api/v1/ ",
+      customFetch,
+    });
+
+    expect(customFetch.mock.calls[0][0]).toBe(
+      "https://proxy.example.com/api/v1/key",
+    );
+  });
+
+  it("throws a clear error on 401", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("No auth credentials found", {
+        status: 401,
+        statusText: "Unauthorized",
+      }),
+    );
+
+    await expect(
+      openrouterTestIntegration({ apiKey: "bad-key", customFetch }),
+    ).rejects.toThrow(
+      /OpenRouter API key test failed \(401\): No auth credentials found/,
+    );
+  });
+
+  it("throws a clear error on 403", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("Region not supported", {
+        status: 403,
+        statusText: "Forbidden",
+      }),
+    );
+
+    await expect(
+      openrouterTestIntegration({ apiKey: "key", customFetch }),
+    ).rejects.toThrow(
+      /OpenRouter API key test failed \(403\): Region not supported/,
+    );
+  });
+});
+
+describe("openrouterGenerateTextResponse", () => {
+  it("forwards provider routing when provided", async () => {
+    const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
+
+    const result = await openrouterGenerateTextResponse({
+      apiKey: "key",
+      prompt: "hello",
+      providerRouting: { data_collection: "deny", zdr: true },
+      customFetch,
+    });
+
+    expect(result.text).toBe("ok");
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body.provider).toEqual({ data_collection: "deny", zdr: true });
+  });
+
+  it("omits provider when provider routing is not provided", async () => {
+    const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
+
+    await openrouterGenerateTextResponse({
+      apiKey: "key",
+      prompt: "hello",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
+  it("omits provider when provider routing has only undefined fields", async () => {
+    const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
+
+    await openrouterGenerateTextResponse({
+      apiKey: "key",
+      prompt: "hello",
+      providerRouting: {
+        order: undefined,
+        only: undefined,
+        ignore: undefined,
+        allow_fallbacks: undefined,
+        data_collection: undefined,
+        zdr: undefined,
+      },
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
+  it("omits provider when provider routing is an empty object", async () => {
+    const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
+
+    await openrouterGenerateTextResponse({
+      apiKey: "key",
+      prompt: "hello",
+      providerRouting: {},
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
+  it("does not retry forbidden requests", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      jsonResponse(
+        { error: { message: "forbidden" } },
+        { status: 403, statusText: "Forbidden" },
+      ),
+    );
+
+    await expect(
+      openrouterGenerateTextResponse({
+        apiKey: "key",
+        prompt: "hello",
+        customFetch,
+      }),
+    ).rejects.toThrow(/403|forbidden/i);
+    expect(customFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry server errors through the SDK", async () => {
+    const customFetch = vi.fn().mockResolvedValue(
+      jsonResponse(
+        { error: { message: "boom" } },
+        { status: 500, statusText: "Internal Server Error" },
+      ),
+    );
+
+    await expect(
+      openrouterGenerateTextResponse({
+        apiKey: "key",
+        prompt: "hello",
+        customFetch,
+      }),
+    ).rejects.toThrow();
+    expect(customFetch).toHaveBeenCalledTimes(1);
   });
 });
