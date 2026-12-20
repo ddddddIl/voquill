@@ -93,12 +93,6 @@ impl WindowsClipboardSnapshot {
         unsafe { capture_open_clipboard() }
     }
 
-    pub(crate) fn restore(&self, exclude_from_history: bool) -> Result<(), SafePasteError> {
-        let _guard = ClipboardOpenGuard::open_with_retry(None)
-            .map_err(SafePasteError::ClipboardOpenFailed)?;
-        unsafe { self.restore_open_clipboard(exclude_from_history) }
-    }
-
     pub(crate) fn sequence_number(&self) -> u32 {
         self.sequence_number
     }
@@ -106,26 +100,9 @@ impl WindowsClipboardSnapshot {
     pub(crate) fn is_empty(&self) -> bool {
         self.formats.is_empty()
     }
-
-    unsafe fn restore_open_clipboard(
-        &self,
-        exclude_from_history: bool,
-    ) -> Result<(), SafePasteError> {
-        EmptyClipboard()
-            .map_err(|err| SafePasteError::WriteFailed(format!("EmptyClipboard failed: {err}")))?;
-        for saved in &self.formats {
-            write_clipboard_bytes(saved.format, &saved.data)
-                .map_err(SafePasteError::WriteFailed)?;
-        }
-        if exclude_from_history {
-            write_exclusion_markers().map_err(SafePasteError::WriteFailed)?;
-        }
-        Ok(())
-    }
 }
 
 unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePasteError> {
-    let sequence_number = GetClipboardSequenceNumber();
     let marker_formats = exclusion_marker_format_ids();
     let mut formats = Vec::new();
     let mut format = EnumClipboardFormats(0);
@@ -137,6 +114,7 @@ unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePaste
         }
         format = EnumClipboardFormats(format);
     }
+    let sequence_number = GetClipboardSequenceNumber();
     Ok(WindowsClipboardSnapshot {
         sequence_number,
         formats,
@@ -323,9 +301,26 @@ fn open_clipboard_with_retry(owner: Option<HWND>) -> Result<(), String> {
     Err(last_error.unwrap_or_else(|| "unknown error".to_string()))
 }
 
-fn clear_clipboard_contents() -> Result<(), String> {
-    let _guard = ClipboardOpenGuard::open_with_retry(None)?;
-    unsafe { EmptyClipboard().map_err(|err| format!("EmptyClipboard failed: {err}")) }
+enum ClearOutcome {
+    Cleared,
+    ClipboardModified,
+    Failed(String),
+}
+
+fn clear_clipboard_if_sequence(expected_sequence: u32) -> ClearOutcome {
+    let _guard = match ClipboardOpenGuard::open_with_retry(None) {
+        Ok(guard) => guard,
+        Err(err) => return ClearOutcome::Failed(format!("failed to open clipboard: {err}")),
+    };
+    unsafe {
+        if GetClipboardSequenceNumber() != expected_sequence {
+            return ClearOutcome::ClipboardModified;
+        }
+        match EmptyClipboard() {
+            Ok(()) => ClearOutcome::Cleared,
+            Err(err) => ClearOutcome::Failed(format!("EmptyClipboard failed: {err}")),
+        }
+    }
 }
 
 pub fn copy_text_with_options(text: &str, options: ClipboardWriteOptions) -> Result<(), String> {
@@ -338,7 +333,14 @@ pub fn copy_text_with_options(text: &str, options: ClipboardWriteOptions) -> Res
     }
     write_clipboard_bytes(CF_UNICODETEXT, utf16_bytes(&text_wide))?;
     if options.exclude_from_history {
-        write_exclusion_markers()?;
+        if let Err(err) = write_exclusion_markers() {
+            return match unsafe { EmptyClipboard() } {
+                Ok(()) => Err(err),
+                Err(clear_err) => Err(format!(
+                    "{err}; rollback EmptyClipboard failed: {clear_err}"
+                )),
+            };
+        }
     }
     Ok(())
 }
@@ -509,20 +511,26 @@ where
 
     if send_paste_keys().is_err() {
         let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_ABORT, WPARAM(0), LPARAM(0)) };
-        if await_worker_exit(&done_rx) {
+        let worker_result = await_worker_exit(&done_rx);
+        if worker_result.is_some() {
             let _ = worker.join();
         }
-        return Err(SafePasteError::PasteKeystrokeFailed);
+        return Err(prefer_restore_failure(
+            SafePasteError::PasteKeystrokeFailed,
+            &worker_result,
+        ));
     }
 
     if let Err(err) = unsafe { PostMessageW(Some(hwnd), WM_APP_KEYS_SENT, WPARAM(0), LPARAM(0)) } {
         let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_ABORT, WPARAM(0), LPARAM(0)) };
-        if await_worker_exit(&done_rx) {
+        let worker_result = await_worker_exit(&done_rx);
+        if worker_result.is_some() {
             let _ = worker.join();
         }
-        return Err(SafePasteError::Unknown(format!(
-            "failed to signal clipboard owner thread: {err}"
-        )));
+        return Err(prefer_restore_failure(
+            SafePasteError::Unknown(format!("failed to signal clipboard owner thread: {err}")),
+            &worker_result,
+        ));
     }
 
     let result = match done_rx.recv() {
@@ -535,10 +543,27 @@ where
     result
 }
 
-fn await_worker_exit(done_rx: &mpsc::Receiver<Result<(), SafePasteError>>) -> bool {
+fn await_worker_exit(
+    done_rx: &mpsc::Receiver<Result<(), SafePasteError>>,
+) -> Option<Result<(), SafePasteError>> {
     match done_rx.recv_timeout(WORKER_EXIT_TIMEOUT) {
-        Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => true,
-        Err(mpsc::RecvTimeoutError::Timeout) => false,
+        Ok(result) => Some(result),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(SafePasteError::Unknown(
+            "clipboard owner thread ended unexpectedly".to_string(),
+        ))),
+        Err(mpsc::RecvTimeoutError::Timeout) => None,
+    }
+}
+
+fn prefer_restore_failure(
+    primary: SafePasteError,
+    worker_result: &Option<Result<(), SafePasteError>>,
+) -> SafePasteError {
+    match worker_result {
+        Some(Err(SafePasteError::RestoreFailed(detail))) => {
+            SafePasteError::RestoreFailed(format!("{detail}; {primary}"))
+        }
+        _ => primary,
     }
 }
 
@@ -631,6 +656,14 @@ fn run_owner_thread(
         }))
         .is_err()
     {
+        unsafe {
+            finish_err_with_restore(
+                hwnd,
+                FailureReason::Other(SafePasteError::Unknown(
+                    "clipboard owner thread receiver dropped before ready".to_string(),
+                )),
+            );
+        }
         let _ = OWNER_STATE.with(|slot| slot.borrow_mut().take());
         cleanup_owner_window(hwnd, hinstance, &class_name_wide);
         return;
@@ -686,6 +719,7 @@ fn initialize_delayed_clipboard(
     snapshot: &WindowsClipboardSnapshot,
 ) -> Result<u32, SafePasteError> {
     let mut emptied = false;
+    let mut owned_sequence = None;
     let result = (|| -> Result<u32, SafePasteError> {
         let _clipboard = ClipboardOpenGuard::open_with_retry(Some(hwnd))
             .map_err(SafePasteError::ClipboardOpenFailed)?;
@@ -703,30 +737,47 @@ fn initialize_delayed_clipboard(
             })?;
         }
         emptied = true;
+        owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
         unsafe { set_clipboard_data(CF_UNICODETEXT, None) }.map_err(|code| {
             SafePasteError::WriteFailed(format!(
                 "SetClipboardData(CF_UNICODETEXT) delayed render failed with Win32 error {code}"
             ))
         })?;
+        owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
         if exclude_from_history {
             write_exclusion_markers().map_err(SafePasteError::WriteFailed)?;
+            owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
         }
-        Ok(unsafe { GetClipboardSequenceNumber() })
+        Ok(owned_sequence.unwrap_or_else(|| unsafe { GetClipboardSequenceNumber() }))
     })();
     if result.is_err() && emptied {
-        if let Err(restore_err) = snapshot.restore(exclude_from_history) {
-            let detail = describe_restore_failure(&restore_err);
-            return Err(SafePasteError::RestoreFailed(detail));
+        let expected_sequence =
+            owned_sequence.unwrap_or_else(|| unsafe { GetClipboardSequenceNumber() });
+        match unsafe { restore_snapshot_once(snapshot, exclude_from_history, expected_sequence) } {
+            RestoreAttempt::Restored | RestoreAttempt::ClipboardModified => {}
+            RestoreAttempt::Failed {
+                error,
+                owned_sequence: failed_sequence,
+            } => {
+                let fallback_sequence = failed_sequence.unwrap_or(expected_sequence);
+                let detail = describe_restore_failure(&error, fallback_sequence);
+                return Err(SafePasteError::RestoreFailed(detail));
+            }
         }
     }
     result
 }
 
-fn describe_restore_failure(restore_err: &SafePasteError) -> String {
+fn describe_restore_failure(restore_err: &SafePasteError, expected_sequence: u32) -> String {
     let restore_detail = restore_err.to_string();
-    match clear_clipboard_contents() {
-        Ok(()) => format!("{restore_detail}; clipboard cleared to remove transcribed text"),
-        Err(clear_err) => format!(
+    match clear_clipboard_if_sequence(expected_sequence) {
+        ClearOutcome::Cleared => {
+            format!("{restore_detail}; clipboard cleared to remove transcribed text")
+        }
+        ClearOutcome::ClipboardModified => format!(
+            "{restore_detail}; clipboard was modified by another application and left untouched"
+        ),
+        ClearOutcome::Failed(clear_err) => format!(
             "{restore_detail}; clipboard may still contain transcribed text (fallback clear failed: {clear_err})"
         ),
     }
@@ -965,6 +1016,15 @@ enum RestoreOutcome {
     RestoreFailed(String),
 }
 
+enum RestoreAttempt {
+    Restored,
+    ClipboardModified,
+    Failed {
+        error: SafePasteError,
+        owned_sequence: Option<u32>,
+    },
+}
+
 #[derive(Debug)]
 enum FailureReason {
     ReadTimeout,
@@ -972,46 +1032,82 @@ enum FailureReason {
 }
 
 unsafe fn restore_if_owned(attempts: usize) -> RestoreOutcome {
-    let expected = with_state_mut(|state| state.expected_seq);
-    let Some(expected) = expected else {
-        return RestoreOutcome::ClipboardModified;
-    };
-    let current = GetClipboardSequenceNumber();
-    if !should_restore_snapshot(current, expected) {
-        return RestoreOutcome::ClipboardModified;
-    }
-    match restore_snapshot_with_retry(attempts) {
-        Ok(()) => RestoreOutcome::Restored,
-        Err(err) => RestoreOutcome::RestoreFailed(describe_restore_failure(&err)),
-    }
-}
-
-unsafe fn restore_snapshot_with_retry(attempts: usize) -> Result<(), SafePasteError> {
     let taken = with_state_mut(|state| {
         state.restoring = true;
         let snapshot = state.snapshot.take()?;
-        Some((snapshot, state.exclude_from_history))
+        Some((snapshot, state.exclude_from_history, state.expected_seq))
     })
     .flatten();
-    let Some((snapshot, exclude_from_history)) = taken else {
-        return Ok(());
+    let Some((snapshot, exclude_from_history, mut expected_sequence)) = taken else {
+        return RestoreOutcome::Restored;
     };
     let total_attempts = attempts.max(1);
     let mut last_error = None;
     for attempt in 0..total_attempts {
-        match snapshot.restore(exclude_from_history) {
-            Ok(()) => return Ok(()),
-            Err(err) => {
-                last_error = Some(err);
+        match restore_snapshot_once(&snapshot, exclude_from_history, expected_sequence) {
+            RestoreAttempt::Restored => return RestoreOutcome::Restored,
+            RestoreAttempt::ClipboardModified => return RestoreOutcome::ClipboardModified,
+            RestoreAttempt::Failed {
+                error,
+                owned_sequence,
+            } => {
+                if let Some(sequence) = owned_sequence {
+                    expected_sequence = sequence;
+                    with_state_mut(|state| state.expected_seq = sequence);
+                }
+                last_error = Some(error);
                 if attempt + 1 < total_attempts {
                     thread::sleep(RESTORE_RETRY_DELAY);
                 }
             }
         }
     }
-    Err(last_error.unwrap_or_else(|| {
+    let error = last_error.unwrap_or_else(|| {
         SafePasteError::RestoreFailed("unknown clipboard restore error".to_string())
-    }))
+    });
+    RestoreOutcome::RestoreFailed(describe_restore_failure(&error, expected_sequence))
+}
+
+unsafe fn restore_snapshot_once(
+    snapshot: &WindowsClipboardSnapshot,
+    exclude_from_history: bool,
+    expected_sequence: u32,
+) -> RestoreAttempt {
+    let _guard = match ClipboardOpenGuard::open_with_retry(None) {
+        Ok(guard) => guard,
+        Err(err) => {
+            return RestoreAttempt::Failed {
+                error: SafePasteError::ClipboardOpenFailed(err),
+                owned_sequence: None,
+            };
+        }
+    };
+    if !should_restore_snapshot(GetClipboardSequenceNumber(), expected_sequence) {
+        return RestoreAttempt::ClipboardModified;
+    }
+    if let Err(err) = EmptyClipboard() {
+        return RestoreAttempt::Failed {
+            error: SafePasteError::WriteFailed(format!("EmptyClipboard failed: {err}")),
+            owned_sequence: None,
+        };
+    }
+    for saved in &snapshot.formats {
+        if let Err(err) = write_clipboard_bytes(saved.format, &saved.data) {
+            return RestoreAttempt::Failed {
+                error: SafePasteError::WriteFailed(err),
+                owned_sequence: Some(GetClipboardSequenceNumber()),
+            };
+        }
+    }
+    if exclude_from_history {
+        if let Err(err) = write_exclusion_markers() {
+            return RestoreAttempt::Failed {
+                error: SafePasteError::WriteFailed(err),
+                owned_sequence: Some(GetClipboardSequenceNumber()),
+            };
+        }
+    }
+    RestoreAttempt::Restored
 }
 
 unsafe fn finish_err_with_restore(hwnd: HWND, reason: FailureReason) {
