@@ -42,7 +42,7 @@ export type UserPreferences = {
   menuBarIconHidden: boolean;
   insertionMethod: Nullable<InsertionMethod>;
   typingNewlineMode: Nullable<TypingNewlineMode>;
-  clipboardExcludeHistory: Nullable<boolean>;
+  clipboardExcludeHistory: boolean;
   typingSpeedMs: Nullable<number>;
 
   // deprecated

@@ -19,26 +19,28 @@ export const TYPING_NEWLINE_MODES = [
 
 export type TypingNewlineMode = (typeof TYPING_NEWLINE_MODES)[number];
 
-export const DEFAULT_INSERTION_METHOD: InsertionMethod = "safe_paste";
+export const DEFAULT_INSERTION_METHOD = "safe_paste" satisfies InsertionMethod;
 
-export const DEFAULT_TYPING_NEWLINE_MODE: TypingNewlineMode = "enter";
+export const DEFAULT_TYPING_NEWLINE_MODE =
+  "enter" satisfies TypingNewlineMode;
 
 export const DEFAULT_CLIPBOARD_EXCLUDE_HISTORY = true;
 
 export const HYBRID_PASTE_LENGTH_THRESHOLD = 100;
 
+function isOneOf<T extends string>(
+  values: readonly T[],
+  value: unknown,
+): value is T {
+  return typeof value === "string" && values.includes(value as T);
+}
+
 export function isInsertionMethod(value: unknown): value is InsertionMethod {
-  return (
-    typeof value === "string" &&
-    (INSERTION_METHODS as readonly string[]).includes(value)
-  );
+  return isOneOf(INSERTION_METHODS, value);
 }
 
 export function isTypingNewlineMode(
   value: unknown,
 ): value is TypingNewlineMode {
-  return (
-    typeof value === "string" &&
-    (TYPING_NEWLINE_MODES as readonly string[]).includes(value)
-  );
+  return isOneOf(TYPING_NEWLINE_MODES, value);
 }
