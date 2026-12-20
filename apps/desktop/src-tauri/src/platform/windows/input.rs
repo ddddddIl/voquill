@@ -5,15 +5,44 @@ use std::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, VkKeyScanW, INPUT, INPUT_0, INPUT_KEYBOARD,
-    INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
-    KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
-    VIRTUAL_KEY, VK_A, VK_C, VK_CONTROL, VK_DELETE, VK_INSERT, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
-    VK_LWIN, VK_MENU, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
-    VK_TAB, VK_V,
+    INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, MOUSEEVENTF_RIGHTDOWN,
+    MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY, VK_A, VK_C, VK_CONTROL, VK_DELETE, VK_INSERT,
+    VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU,
+    VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_TAB, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TypingNewlineMode {
+    Enter,
+    ShiftEnter,
+    CtrlEnter,
+    AltEnter,
+    Space,
+}
+
+impl TypingNewlineMode {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "enter" => Ok(Self::Enter),
+            "shift_enter" => Ok(Self::ShiftEnter),
+            "ctrl_enter" => Ok(Self::CtrlEnter),
+            "alt_enter" => Ok(Self::AltEnter),
+            "space" => Ok(Self::Space),
+            other => Err(format!("unsupported newline mode: {other}")),
+        }
+    }
+}
+
+fn normalize_newlines(text: &str) -> String {
+    if !text.contains('\r') {
+        return text.to_string();
+    }
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
 
 #[derive(Clone, Debug)]
 pub struct WindowTargetInfo {
@@ -37,15 +66,7 @@ pub(crate) fn paste_text_into_focused_field(
         target.chars().count()
     );
 
-    paste_via_clipboard(target, keybind, skip_clipboard_restore).or_else(|err| {
-        log::warn!("Clipboard paste failed ({err}), falling back to simulated typing");
-        use enigo::{Enigo, KeyboardControllable};
-        let mut enigo = Enigo::new();
-        release_modifier_keys();
-        thread::sleep(Duration::from_millis(50));
-        enigo.key_sequence(target);
-        Ok(())
-    })
+    paste_via_clipboard(target, keybind, skip_clipboard_restore)
 }
 
 fn is_console_window() -> bool {
@@ -117,12 +138,22 @@ pub(crate) fn type_text_into_focused_field(
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
 ) -> Result<(), String> {
+    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
+}
+
+pub(crate) fn type_text_into_focused_field_with_newline(
+    text: &str,
+    delay_ms: u64,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+    newline_mode: &str,
+) -> Result<(), String> {
+    let newline_mode = TypingNewlineMode::parse(newline_mode)?;
     if text.trim().is_empty() {
         return Ok(());
     }
 
     let override_text = env::var("VOQUILL_DEBUG_PASTE_TEXT").ok();
-    let target = override_text.as_deref().unwrap_or(text);
+    let target = normalize_newlines(override_text.as_deref().unwrap_or(text));
     log::info!(
         "attempting to type text ({} chars) with {}ms delay",
         target.chars().count(),
@@ -138,7 +169,9 @@ pub(crate) fn type_text_into_focused_field(
             return Err("Typing cancelled".into());
         }
 
-        if !type_char_as_physical_key(c) {
+        if c == '\n' {
+            send_newline_key(newline_mode)?;
+        } else if !type_char_as_physical_key(c) {
             send_unicode_char(c);
         }
 
@@ -278,9 +311,43 @@ fn send_key_up(vk: VIRTUAL_KEY) {
     }
 }
 
+fn send_newline_key(mode: TypingNewlineMode) -> Result<(), String> {
+    match mode {
+        TypingNewlineMode::Enter => send_return_with_modifier(None),
+        TypingNewlineMode::ShiftEnter => send_return_with_modifier(Some(VK_SHIFT)),
+        TypingNewlineMode::CtrlEnter => send_return_with_modifier(Some(VK_CONTROL)),
+        TypingNewlineMode::AltEnter => send_return_with_modifier(Some(VK_MENU)),
+        TypingNewlineMode::Space => {
+            if !type_char_as_physical_key(' ') {
+                send_unicode_char(' ');
+            }
+            Ok(())
+        }
+    }
+}
+
+fn send_return_with_modifier(modifier: Option<VIRTUAL_KEY>) -> Result<(), String> {
+    if let Some(modifier) = modifier {
+        if !send_scancode_key_down(modifier) {
+            return Err("failed to press modifier for newline".into());
+        }
+    }
+
+    let sent = send_scancode_tap(VK_RETURN);
+
+    if let Some(modifier) = modifier {
+        send_scancode_key_up(modifier);
+    }
+
+    if sent {
+        Ok(())
+    } else {
+        Err("failed to send return key".into())
+    }
+}
+
 fn type_char_as_physical_key(c: char) -> bool {
     match c {
-        '\n' => return send_scancode_tap(VK_RETURN),
         '\t' => return send_scancode_tap(VK_TAB),
         _ => {}
     }
@@ -351,9 +418,15 @@ fn send_scancode_key_up(vk: VIRTUAL_KEY) -> bool {
 }
 
 fn send_scancode_key(vk: VIRTUAL_KEY, extra_flags: KEYBD_EVENT_FLAGS) -> bool {
-    let scan_code = unsafe { MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) };
-    if scan_code == 0 {
+    let mapped = unsafe { MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC_EX) };
+    if mapped == 0 {
         return false;
+    }
+
+    let scan_code = (mapped & 0xFF) as u16;
+    let mut flags = KEYEVENTF_SCANCODE | extra_flags;
+    if mapped & 0xFF00 != 0 {
+        flags |= KEYEVENTF_EXTENDEDKEY;
     }
 
     let input = INPUT {
@@ -361,17 +434,15 @@ fn send_scancode_key(vk: VIRTUAL_KEY, extra_flags: KEYBD_EVENT_FLAGS) -> bool {
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: VIRTUAL_KEY(0),
-                wScan: scan_code as u16,
-                dwFlags: KEYEVENTF_SCANCODE | extra_flags,
+                wScan: scan_code,
+                dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     };
-    unsafe {
-        SendInput(&[input], mem::size_of::<INPUT>() as i32);
-    }
-    true
+    let sent = unsafe { SendInput(&[input], mem::size_of::<INPUT>() as i32) };
+    sent == 1
 }
 
 fn send_unicode_char(c: char) {
@@ -526,4 +597,49 @@ fn paste_via_clipboard(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_newlines() {
+        assert_eq!(normalize_newlines("a\r\nb\rc\n"), "a\nb\nc\n");
+        assert_eq!(normalize_newlines("plain"), "plain");
+        assert_eq!(normalize_newlines("\r\n\r"), "\n\n");
+    }
+
+    #[test]
+    fn parses_newline_modes() {
+        assert_eq!(
+            TypingNewlineMode::parse("enter").unwrap(),
+            TypingNewlineMode::Enter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("shift_enter").unwrap(),
+            TypingNewlineMode::ShiftEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("ctrl_enter").unwrap(),
+            TypingNewlineMode::CtrlEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("alt_enter").unwrap(),
+            TypingNewlineMode::AltEnter
+        );
+        assert_eq!(
+            TypingNewlineMode::parse("space").unwrap(),
+            TypingNewlineMode::Space
+        );
+        assert!(TypingNewlineMode::parse("invalid").is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_newline_mode() {
+        let cancel_flag = std::sync::atomic::AtomicBool::new(false);
+        let result =
+            type_text_into_focused_field_with_newline("hello", 0, &cancel_flag, "invalid");
+        assert!(result.unwrap_err().contains("unsupported newline mode"));
+    }
 }
