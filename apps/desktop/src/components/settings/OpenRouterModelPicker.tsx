@@ -16,15 +16,20 @@ import {
 } from "@mui/material";
 import { OpenRouterModel } from "@voquill/types";
 import { getRec } from "@voquill/utilities";
-import { OPENROUTER_FAVORITE_MODELS } from "@voquill/voice-ai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  OPENROUTER_FAVORITE_MODELS,
+} from "@voquill/voice-ai";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { Virtuoso } from "react-virtuoso";
 import {
   loadOpenRouterModels,
+  OpenRouterFavoriteContext,
   setOpenRouterSearchQuery,
   toggleOpenRouterFavoriteModel,
 } from "../../actions/openrouter.actions";
+import { getModelProviderRepo } from "../../repos";
 import { useAppStore } from "../../store";
 
 type OpenRouterModelPickerProps = {
@@ -32,10 +37,13 @@ type OpenRouterModelPickerProps = {
   selectedModel: string | null;
   onModelSelect: (modelId: string) => void;
   disabled?: boolean;
+  context?: OpenRouterFavoriteContext;
 };
 
+type PickerModel = Pick<OpenRouterModel, "id" | "name">;
+
 type ModelRowProps = {
-  model: OpenRouterModel;
+  model: PickerModel;
   selected: boolean;
   isFavorite: boolean;
   onSelect: () => void;
@@ -45,8 +53,10 @@ type ModelRowProps = {
 // Types for unified list items
 type ListItem =
   | { type: "header"; label: string; count: number }
-  | { type: "model"; model: OpenRouterModel; isFavorite: boolean }
+  | { type: "model"; model: PickerModel; isFavorite: boolean }
   | { type: "divider" };
+
+type TranscriptionModelsStatus = "idle" | "loading" | "success" | "error";
 
 const ModelRow = ({
   model,
@@ -129,21 +139,45 @@ export const OpenRouterModelPicker = ({
   selectedModel,
   onModelSelect,
   disabled = false,
+  context = "post-processing",
 }: OpenRouterModelPickerProps) => {
+  const isTranscription = context === "transcription";
   const [expanded, setExpanded] = useState(false);
-  const models = useAppStore((state) => state.settings.openRouterModels);
-  const modelsStatus = useAppStore(
+  const [transcriptionModels, setTranscriptionModels] = useState<PickerModel[]>(
+    [],
+  );
+  const [transcriptionModelsStatus, setTranscriptionModelsStatus] =
+    useState<TranscriptionModelsStatus>("idle");
+  const [localSearchQuery, setLocalSearchQuery] = useState("");
+  const transcriptionLoadStarted = useRef(false);
+  const isMounted = useRef(true);
+
+  const storeModels = useAppStore((state) => state.settings.openRouterModels);
+  const storeModelsStatus = useAppStore(
     (state) => state.settings.openRouterModelsStatus,
   );
-  const searchQuery = useAppStore(
+  const storeSearchQuery = useAppStore(
     (state) => state.settings.openRouterSearchQuery,
   );
+  const apiKeyFull = useAppStore(
+    (state) => getRec(state.apiKeyById, apiKeyId)?.keyFull ?? null,
+  );
+
+  const models: PickerModel[] = isTranscription
+    ? transcriptionModels
+    : storeModels;
+  const modelsStatus = isTranscription
+    ? transcriptionModelsStatus
+    : storeModelsStatus;
+  const searchQuery = isTranscription ? localSearchQuery : storeSearchQuery;
 
   // Get user favorites from the API key config
   const config = useAppStore(
     (state) => getRec(state.apiKeyById, apiKeyId)?.openRouterConfig ?? null,
   );
-  const userFavorites = config?.favoriteModels;
+  const userFavorites = isTranscription
+    ? config?.favoriteTranscriptionModels
+    : config?.favoriteModels;
 
   // Use user's favorites if they've customized them, otherwise use defaults
   // This allows users to remove default favorites by toggling them off
@@ -153,8 +187,10 @@ export const OpenRouterModelPicker = ({
       return new Set(userFavorites);
     }
     // No customization yet - use defaults
-    return new Set<string>(OPENROUTER_FAVORITE_MODELS);
-  }, [userFavorites]);
+    return isTranscription
+      ? new Set<string>([OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL])
+      : new Set<string>(OPENROUTER_FAVORITE_MODELS);
+  }, [userFavorites, isTranscription]);
 
   // Filter models based on search query
   const filteredModels = useMemo(() => {
@@ -213,10 +249,40 @@ export const OpenRouterModelPicker = ({
 
   // Load models when expanded for the first time
   useEffect(() => {
-    if (expanded && modelsStatus === "idle") {
+    if (!isTranscription && expanded && storeModelsStatus === "idle") {
       void loadOpenRouterModels();
     }
-  }, [expanded, modelsStatus]);
+  }, [isTranscription, expanded, storeModelsStatus]);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTranscription || !expanded || transcriptionLoadStarted.current) {
+      return;
+    }
+
+    transcriptionLoadStarted.current = true;
+    setTranscriptionModelsStatus("loading");
+
+    getModelProviderRepo("openrouter")
+      .getTranscriptionModels({ apiKey: apiKeyFull ?? undefined })
+      .then((modelIds) => {
+        if (!isMounted.current) return;
+        setTranscriptionModels(modelIds.map((id) => ({ id, name: id })));
+        setTranscriptionModelsStatus("success");
+      })
+      .catch((error) => {
+        if (!isMounted.current) return;
+        console.error("Failed to load OpenRouter transcription models:", error);
+        transcriptionLoadStarted.current = false;
+        setTranscriptionModelsStatus("error");
+      });
+  }, [isTranscription, expanded, apiKeyFull]);
 
   const handleExpand = useCallback(() => {
     if (!disabled) {
@@ -226,8 +292,12 @@ export const OpenRouterModelPicker = ({
 
   const handleCollapse = useCallback(() => {
     setExpanded(false);
-    setOpenRouterSearchQuery("");
-  }, []);
+    if (isTranscription) {
+      setLocalSearchQuery("");
+    } else {
+      setOpenRouterSearchQuery("");
+    }
+  }, [isTranscription]);
 
   const handleModelSelect = useCallback(
     (modelId: string) => {
@@ -239,16 +309,23 @@ export const OpenRouterModelPicker = ({
 
   const handleToggleFavorite = useCallback(
     (modelId: string) => {
-      void toggleOpenRouterFavoriteModel(apiKeyId, modelId);
+      void toggleOpenRouterFavoriteModel(apiKeyId, modelId, context).catch(
+        (error) =>
+          console.error("Failed to toggle OpenRouter favorite:", error),
+      );
     },
-    [apiKeyId],
+    [apiKeyId, context],
   );
 
   const handleSearchChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      setOpenRouterSearchQuery(event.target.value);
+      if (isTranscription) {
+        setLocalSearchQuery(event.target.value);
+      } else {
+        setOpenRouterSearchQuery(event.target.value);
+      }
     },
-    [],
+    [isTranscription],
   );
 
   // Collapsed state - looks like a Select

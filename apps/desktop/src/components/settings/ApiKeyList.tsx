@@ -427,11 +427,11 @@ const ModelPickerForProvider = ({
   if (apiKey.provider === "openrouter" && context === "transcription") {
     return (
       <Box onClick={(e) => e.stopPropagation()}>
-        <GenericModelPicker
-          apiKey={apiKey}
-          context={context}
-          currentModel={currentModel}
-          onModelChange={onModelChange}
+        <OpenRouterModelPicker
+          apiKeyId={apiKey.id}
+          context="transcription"
+          selectedModel={currentModel}
+          onModelSelect={onModelChange}
           disabled={disabled}
         />
         <OpenRouterProviderRouting apiKeyId={apiKey.id} disabled={disabled} />

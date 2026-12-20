@@ -1,6 +1,9 @@
 import type { ApiKey, OpenRouterConfig } from "@voquill/types";
 import { getRec } from "@voquill/utilities";
-import { OPENROUTER_FAVORITE_MODELS } from "@voquill/voice-ai";
+import {
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  OPENROUTER_FAVORITE_MODELS,
+} from "@voquill/voice-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateApiKeyPayload } from "../repos/api-key.repo";
 import { INITIAL_APP_STATE } from "../state/app.state";
@@ -80,6 +83,7 @@ const currentConfig = (): OpenRouterConfig | null | undefined =>
   getRec(getAppState().apiKeyById, apiKeyId)?.openRouterConfig;
 
 const defaultFavorites = [...OPENROUTER_FAVORITE_MODELS];
+const defaultTranscriptionFavorites = [OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL];
 
 beforeEach(() => {
   setAppState(INITIAL_APP_STATE, true);
@@ -209,5 +213,79 @@ describe("toggleOpenRouterFavoriteModel", () => {
       ...defaultFavorites,
       "anthropic/claude",
     ]);
+  });
+
+  it("initializes transcription favorites from default and preserves routing", async () => {
+    const providerRouting = {
+      order: ["openai"],
+      data_collection: "deny" as const,
+      zdr: true,
+    };
+    seedKey({ providerRouting });
+
+    await toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      "openai/whisper-large-v3",
+      "transcription",
+    );
+
+    const config = currentConfig();
+    expect(config?.favoriteTranscriptionModels).toEqual([
+      ...defaultTranscriptionFavorites,
+      "openai/whisper-large-v3",
+    ]);
+    expect(config?.favoriteModels).toBeUndefined();
+    expect(config?.providerRouting).toEqual(providerRouting);
+  });
+
+  it("keeps transcription and post-processing favorites independent", async () => {
+    seedKey({
+      favoriteModels: ["openai/gpt-5"],
+      favoriteTranscriptionModels: ["deepgram/nova-3"],
+    });
+
+    await toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      "openai/gpt-5",
+      "post-processing",
+    );
+    await toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      "microsoft/mai-transcribe-2.5",
+      "transcription",
+    );
+
+    const config = currentConfig();
+    expect(config?.favoriteModels).toEqual([]);
+    expect(config?.favoriteTranscriptionModels).toEqual([
+      "deepgram/nova-3",
+      "microsoft/mai-transcribe-2.5",
+    ]);
+  });
+
+  it("adds and removes transcription favorites without touching post-processing", async () => {
+    const providerRouting = {
+      allow_fallbacks: false,
+      data_collection: "deny" as const,
+    };
+    seedKey({ providerRouting, favoriteModels: ["openai/gpt-5"] });
+
+    await toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      "openai/whisper-large-v3",
+      "transcription",
+    );
+    await toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+      "transcription",
+    );
+
+    const config = currentConfig();
+    expect(config?.favoriteTranscriptionModels).toEqual([
+      "openai/whisper-large-v3",
+    ]);
+    expect(config?.favoriteModels).toEqual(["openai/gpt-5"]);
+    expect(config?.providerRouting).toEqual(providerRouting);
   });
 });
