@@ -1,5 +1,6 @@
 import { OpenRouterConfig, OpenRouterProviderRouting } from "@voquill/types";
 import {
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   OPENROUTER_FAVORITE_MODELS,
   openrouterFetchProviders,
 } from "@voquill/voice-ai";
@@ -136,6 +137,8 @@ export const updateOpenRouterProviderRouting = async (
   }));
 };
 
+export type OpenRouterFavoriteContext = "post-processing" | "transcription";
+
 /**
  * Toggle a model as a favorite for an OpenRouter API key.
  * If this is the first toggle, initialize from default favorites.
@@ -143,15 +146,29 @@ export const updateOpenRouterProviderRouting = async (
 export const toggleOpenRouterFavoriteModel = async (
   apiKeyId: string,
   modelId: string,
+  context: OpenRouterFavoriteContext = "post-processing",
 ): Promise<void> => {
   await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => {
-    const favorites = existingConfig.favoriteModels ?? [
-      ...OPENROUTER_FAVORITE_MODELS,
+    const defaults = [
+      ...(context === "transcription"
+        ? [OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL]
+        : OPENROUTER_FAVORITE_MODELS),
     ];
+    const favorites =
+      (context === "transcription"
+        ? existingConfig.favoriteTranscriptionModels
+        : existingConfig.favoriteModels) ?? defaults;
 
     const newFavorites = favorites.includes(modelId)
       ? favorites.filter((id) => id !== modelId)
       : [...favorites, modelId];
+
+    if (context === "transcription") {
+      return {
+        ...existingConfig,
+        favoriteTranscriptionModels: newFavorites,
+      };
+    }
 
     return {
       ...existingConfig,
