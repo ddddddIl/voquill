@@ -43,7 +43,9 @@ import {
   ModelRow,
   OpenRouterModelPicker,
   resolveOpenRouterFavoriteIds,
+  resolveOpenRouterModelsLoad,
 } from "./OpenRouterModelPicker";
+import { getOpenRouterKeySignature } from "../../utils/openrouter.utils";
 
 const renderWithIntl = (element: React.ReactElement) =>
   renderToStaticMarkup(element);
@@ -158,6 +160,69 @@ describe("ModelRow", () => {
     const html = renderRow({ disabled: true });
     expect(html).toContain('aria-disabled="true"');
     expect(html).toMatch(/<button[^>]*disabled/);
+  });
+});
+
+describe("resolveOpenRouterModelsLoad", () => {
+  it("loads when expanded and the key signature changes", () => {
+    expect(resolveOpenRouterModelsLoad(null, "key-a::secret-a", false)).toEqual(
+      {
+        shouldLoad: false,
+        attemptedKeySignature: null,
+      },
+    );
+    expect(resolveOpenRouterModelsLoad(null, "key-a::secret-a", true)).toEqual({
+      shouldLoad: true,
+      attemptedKeySignature: "key-a::secret-a",
+    });
+    expect(
+      resolveOpenRouterModelsLoad("key-a::secret-a", "key-a::secret-a", true),
+    ).toEqual({
+      shouldLoad: false,
+      attemptedKeySignature: "key-a::secret-a",
+    });
+  });
+
+  it("reloads when switching keys or rotating the same key secret", () => {
+    const keyA = getOpenRouterKeySignature("key-a", "secret-a");
+    const keyB = getOpenRouterKeySignature("key-b", "secret-b");
+    const rotatedKeyB = getOpenRouterKeySignature("key-b", "secret-b-2");
+
+    const attemptA = resolveOpenRouterModelsLoad(null, keyA, true);
+    expect(attemptA.shouldLoad).toBe(true);
+
+    const switchedToB = resolveOpenRouterModelsLoad(
+      attemptA.attemptedKeySignature,
+      keyB,
+      true,
+    );
+    expect(switchedToB).toEqual({
+      shouldLoad: true,
+      attemptedKeySignature: keyB,
+    });
+
+    expect(
+      resolveOpenRouterModelsLoad(
+        switchedToB.attemptedKeySignature,
+        keyB,
+        false,
+      ).shouldLoad,
+    ).toBe(false);
+    expect(
+      resolveOpenRouterModelsLoad(switchedToB.attemptedKeySignature, keyB, true)
+        .shouldLoad,
+    ).toBe(false);
+
+    expect(
+      resolveOpenRouterModelsLoad(
+        switchedToB.attemptedKeySignature,
+        rotatedKeyB,
+        true,
+      ),
+    ).toEqual({
+      shouldLoad: true,
+      attemptedKeySignature: rotatedKeyB,
+    });
   });
 });
 

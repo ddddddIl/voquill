@@ -32,6 +32,7 @@ import {
 } from "../../actions/openrouter.actions";
 import { getModelProviderRepo } from "../../repos";
 import { useAppStore } from "../../store";
+import { getOpenRouterKeySignature } from "../../utils/openrouter.utils";
 
 type OpenRouterModelPickerProps = {
   apiKeyId: string;
@@ -82,6 +83,22 @@ export const resolveOpenRouterFavoriteIds = (
 };
 
 type TranscriptionModelsStatus = "idle" | "loading" | "success" | "error";
+
+export type OpenRouterModelsLoadAttempt = {
+  shouldLoad: boolean;
+  attemptedKeySignature: string | null;
+};
+
+export const resolveOpenRouterModelsLoad = (
+  attemptedKeySignature: string | null,
+  keySignature: string,
+  expanded: boolean,
+): OpenRouterModelsLoadAttempt => {
+  if (!expanded || attemptedKeySignature === keySignature) {
+    return { shouldLoad: false, attemptedKeySignature };
+  }
+  return { shouldLoad: true, attemptedKeySignature: keySignature };
+};
 
 export const ModelRow = ({
   model,
@@ -164,7 +181,7 @@ export const ModelRow = ({
         sx={{
           p: 0.5,
           color: isFavorite ? "warning.main" : "action.active",
-          opacity: hovered || isFavorite ? 1 : 0.45,
+          opacity: hovered || isFavorite ? 1 : 0.65,
           transition: "opacity 0.15s ease",
           "&:hover, &:focus-visible": {
             opacity: 1,
@@ -206,6 +223,7 @@ export const OpenRouterModelPicker = ({
   const requestIdRef = useRef(0);
   const keySignatureRef = useRef<string | null>(null);
   const loadedKeySignatureRef = useRef<string | null>(null);
+  const attemptedKeySignatureRef = useRef<string | null>(null);
 
   const storeModels = useAppStore((state) => state.settings.openRouterModels);
   const storeModelsStatus = useAppStore(
@@ -217,6 +235,7 @@ export const OpenRouterModelPicker = ({
   const apiKeyFull = useAppStore(
     (state) => getRec(state.apiKeyById, apiKeyId)?.keyFull ?? null,
   );
+  const keySignature = getOpenRouterKeySignature(apiKeyId, apiKeyFull);
 
   const models: PickerModel[] = isTranscription
     ? transcriptionModels
@@ -290,17 +309,32 @@ export const OpenRouterModelPicker = ({
   }, [models, selectedModel]);
 
   useEffect(() => {
-    if (!isTranscription && expanded && storeModelsStatus === "idle") {
-      void loadOpenRouterModels(apiKeyId);
+    if (isTranscription) {
+      return;
     }
-  }, [isTranscription, expanded, apiKeyId, storeModelsStatus]);
+
+    if (keySignature !== keySignatureRef.current) {
+      keySignatureRef.current = keySignature;
+      attemptedKeySignatureRef.current = null;
+    }
+
+    const attempt = resolveOpenRouterModelsLoad(
+      attemptedKeySignatureRef.current,
+      keySignature,
+      expanded,
+    );
+    if (!attempt.shouldLoad) {
+      return;
+    }
+
+    attemptedKeySignatureRef.current = attempt.attemptedKeySignature;
+    void loadOpenRouterModels(apiKeyId, true);
+  }, [isTranscription, expanded, apiKeyId, keySignature]);
 
   useEffect(() => {
     if (!isTranscription) {
       return;
     }
-
-    const keySignature = `${apiKeyId}::${apiKeyFull ?? ""}`;
 
     if (keySignature !== keySignatureRef.current) {
       keySignatureRef.current = keySignature;
@@ -338,8 +372,8 @@ export const OpenRouterModelPicker = ({
   }, [
     isTranscription,
     expanded,
-    apiKeyId,
     apiKeyFull,
+    keySignature,
     transcriptionRetryToken,
   ]);
 
@@ -473,7 +507,12 @@ export const OpenRouterModelPicker = ({
             ),
             endAdornment: (
               <InputAdornment position="end">
-                <IconButton size="small" onClick={handleCollapse} edge="end">
+                <IconButton
+                  size="small"
+                  aria-label={intl.formatMessage({ defaultMessage: "Close" })}
+                  onClick={handleCollapse}
+                  edge="end"
+                >
                   <CloseIcon fontSize="small" />
                 </IconButton>
               </InputAdornment>

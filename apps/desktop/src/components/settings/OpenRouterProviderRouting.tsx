@@ -21,13 +21,16 @@ import {
 import type { OpenRouterProviderRouting as ProviderRoutingType } from "@voquill/types";
 import { getRec } from "@voquill/utilities";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
-import { showErrorSnackbar } from "../../actions/app.actions";
+import { FormattedMessage } from "react-intl";
 import {
   loadOpenRouterProviders,
   updateOpenRouterProviderRouting,
 } from "../../actions/openrouter.actions";
 import { useAppStore } from "../../store";
+import {
+  moveOpenRouterProvider,
+  removeOpenRouterProvider,
+} from "../../utils/openrouter-routing.utils";
 
 type OpenRouterProviderRoutingProps = {
   apiKeyId: string;
@@ -38,7 +41,6 @@ export const OpenRouterProviderRouting = ({
   apiKeyId,
   disabled = false,
 }: OpenRouterProviderRoutingProps) => {
-  const intl = useIntl();
   const [expanded, setExpanded] = useState(false);
 
   const providers = useAppStore((state) => state.settings.openRouterProviders);
@@ -104,14 +106,9 @@ export const OpenRouterProviderRouting = ({
         await updateOpenRouterProviderRouting(apiKeyId, getNextRouting);
       } catch (error) {
         console.error("Failed to update OpenRouter provider routing", error);
-        showErrorSnackbar(
-          intl.formatMessage({
-            defaultMessage: "Couldn't save routing settings. Please try again.",
-          }),
-        );
       }
     },
-    [apiKeyId, disabled, intl],
+    [apiKeyId, disabled],
   );
 
   const handleAddProvider = useCallback(
@@ -132,34 +129,19 @@ export const OpenRouterProviderRouting = ({
   );
 
   const handleRemoveProvider = useCallback(
-    (index: number) => {
+    (slug: string) => {
       if (disabled) return;
-      void saveRouting((current) => {
-        const order = (current.order ?? []).filter((_, i) => i !== index);
-        return {
-          ...current,
-          order: order.length > 0 ? order : undefined,
-        };
-      });
+      void saveRouting((current) => removeOpenRouterProvider(current, slug));
     },
     [disabled, saveRouting],
   );
 
   const handleMoveProvider = useCallback(
-    (index: number, direction: "up" | "down") => {
+    (slug: string, direction: "up" | "down") => {
       if (disabled) return;
-      void saveRouting((current) => {
-        const order = [...(current.order ?? [])];
-        const newIndex = direction === "up" ? index - 1 : index + 1;
-        if (newIndex < 0 || newIndex >= order.length) {
-          return current;
-        }
-        [order[index], order[newIndex]] = [order[newIndex], order[index]];
-        return {
-          ...current,
-          order,
-        };
-      });
+      void saveRouting((current) =>
+        moveOpenRouterProvider(current, slug, direction),
+      );
     },
     [disabled, saveRouting],
   );
@@ -305,7 +287,7 @@ export const OpenRouterProviderRouting = ({
                         <IconButton
                           size="small"
                           disabled={disabled || index === 0}
-                          onClick={() => handleMoveProvider(index, "up")}
+                          onClick={() => handleMoveProvider(provider, "up")}
                           sx={{ p: 0.25 }}
                         >
                           <ArrowUpwardIcon fontSize="small" />
@@ -315,7 +297,7 @@ export const OpenRouterProviderRouting = ({
                           disabled={
                             disabled || index === providerOrder.length - 1
                           }
-                          onClick={() => handleMoveProvider(index, "down")}
+                          onClick={() => handleMoveProvider(provider, "down")}
                           sx={{ p: 0.25 }}
                         >
                           <ArrowDownwardIcon fontSize="small" />
@@ -327,7 +309,7 @@ export const OpenRouterProviderRouting = ({
                       <IconButton
                         size="small"
                         disabled={disabled}
-                        onClick={() => handleRemoveProvider(index)}
+                        onClick={() => handleRemoveProvider(provider)}
                         sx={{ p: 0.25 }}
                       >
                         <CloseIcon fontSize="small" />

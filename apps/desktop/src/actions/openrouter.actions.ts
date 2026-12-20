@@ -9,11 +9,12 @@ import { getRec } from "@voquill/utilities";
 import { getAppState, produceAppState } from "../store";
 import { getOpenRouterRepo } from "../repos/openrouter.repo";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
+import { getOpenRouterKeySignature } from "../utils/openrouter.utils";
 import { updateApiKey } from "./api-key.actions";
 
 const configUpdateQueues = new Map<string, Promise<void>>();
 let modelsRequestId = 0;
-let loadedModelsKeyId: string | null = null;
+let modelsKeySignature: string | null = null;
 
 const enqueueOpenRouterConfigUpdate = async (
   apiKeyId: string,
@@ -65,7 +66,7 @@ export const loadOpenRouterModels = async (
     !apiKey.keyFull
   ) {
     modelsRequestId += 1;
-    loadedModelsKeyId = null;
+    modelsKeySignature = null;
     produceAppState((draft) => {
       draft.settings.openRouterModels = [];
       draft.settings.openRouterModelsStatus = "error";
@@ -73,16 +74,26 @@ export const loadOpenRouterModels = async (
     return;
   }
 
+  const targetKeySignature = getOpenRouterKeySignature(
+    targetApiKeyId,
+    apiKey.keyFull,
+  );
+
   if (
     !force &&
     state.settings.openRouterModelsStatus === "success" &&
-    loadedModelsKeyId === targetApiKeyId
+    modelsKeySignature === targetKeySignature
   ) {
     return;
   }
 
+  const keyChanged = modelsKeySignature !== targetKeySignature;
+  modelsKeySignature = targetKeySignature;
   const requestId = ++modelsRequestId;
   produceAppState((draft) => {
+    if (keyChanged) {
+      draft.settings.openRouterModels = [];
+    }
     draft.settings.openRouterModelsStatus = "loading";
   });
 
@@ -94,7 +105,6 @@ export const loadOpenRouterModels = async (
       return;
     }
 
-    loadedModelsKeyId = targetApiKeyId;
     produceAppState((draft) => {
       draft.settings.openRouterModels = models;
       draft.settings.openRouterModelsStatus = "success";
@@ -103,7 +113,7 @@ export const loadOpenRouterModels = async (
     if (requestId !== modelsRequestId) {
       return;
     }
-    loadedModelsKeyId = null;
+    modelsKeySignature = null;
     console.error("Failed to load OpenRouter models:", error);
     produceAppState((draft) => {
       draft.settings.openRouterModels = [];
@@ -158,7 +168,7 @@ export const setOpenRouterSearchQuery = (query: string): void => {
  */
 export const clearOpenRouterModels = (): void => {
   modelsRequestId += 1;
-  loadedModelsKeyId = null;
+  modelsKeySignature = null;
   produceAppState((draft) => {
     draft.settings.openRouterModels = [];
     draft.settings.openRouterModelsStatus = "idle";
