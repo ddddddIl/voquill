@@ -15,6 +15,10 @@ import {
   useAppStore,
 } from "../store";
 import {
+  moveOpenRouterProvider,
+  removeOpenRouterProvider,
+} from "../utils/openrouter-routing.utils";
+import {
   clearOpenRouterModels,
   loadOpenRouterModels,
   loadOpenRouterProviders,
@@ -214,6 +218,30 @@ describe("updateOpenRouterProviderRouting", () => {
     });
   });
 
+  it("ignores explicit undefined values in object updates", async () => {
+    seedKey({
+      providerRouting: {
+        order: ["openai"],
+        allow_fallbacks: false,
+        data_collection: "allow",
+        zdr: true,
+      },
+    });
+
+    await updateOpenRouterProviderRouting(apiKeyId, {
+      allow_fallbacks: undefined,
+      data_collection: undefined,
+      zdr: undefined,
+    });
+
+    expect(currentConfig()?.providerRouting).toEqual({
+      order: ["openai"],
+      allow_fallbacks: false,
+      data_collection: "allow",
+      zdr: true,
+    });
+  });
+
   it("continues queued routing updates after a failure", async () => {
     seedKey();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -238,6 +266,58 @@ describe("updateOpenRouterProviderRouting", () => {
       data_collection: "deny",
       zdr: false,
     });
+  });
+
+  it("applies rapid slug-based provider moves against the latest order", async () => {
+    seedKey({
+      providerRouting: {
+        order: ["openai", "anthropic", "google"],
+      },
+    });
+    let release!: () => void;
+    fakes.updateGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const first = updateOpenRouterProviderRouting(apiKeyId, (current) =>
+      moveOpenRouterProvider(current, "google", "up"),
+    );
+    const second = updateOpenRouterProviderRouting(apiKeyId, (current) =>
+      moveOpenRouterProvider(current, "google", "up"),
+    );
+    await Promise.resolve();
+    release();
+    await Promise.all([first, second]);
+
+    expect(currentConfig()?.providerRouting?.order).toEqual([
+      "google",
+      "openai",
+      "anthropic",
+    ]);
+  });
+
+  it("applies rapid slug-based provider removals against the latest order", async () => {
+    seedKey({
+      providerRouting: {
+        order: ["openai", "anthropic", "google"],
+      },
+    });
+    let release!: () => void;
+    fakes.updateGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const first = updateOpenRouterProviderRouting(apiKeyId, (current) =>
+      removeOpenRouterProvider(current, "anthropic"),
+    );
+    const second = updateOpenRouterProviderRouting(apiKeyId, (current) =>
+      removeOpenRouterProvider(current, "google"),
+    );
+    await Promise.resolve();
+    release();
+    await Promise.all([first, second]);
+
+    expect(currentConfig()?.providerRouting?.order).toEqual(["openai"]);
   });
 });
 
@@ -338,6 +418,141 @@ describe("loadOpenRouterModels", () => {
 
     await loadOpenRouterModels("key-a", true);
     expect(fetchModels).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the previous key's models while switching to another key", async () => {
+    seedApiKey({
+      id: "key-a",
+      name: "Key A",
+      provider: "openrouter",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      keySuffix: "aaaa",
+      keyFull: "fake-key-a",
+    });
+    seedApiKey({
+      id: "key-b",
+      name: "Key B",
+      provider: "openrouter",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      keySuffix: "bbbb",
+      keyFull: "fake-key-b",
+    });
+
+    let resolveB!: (models: ReturnType<typeof fakeModel>[]) => void;
+    const promiseB = new Promise<ReturnType<typeof fakeModel>[]>((resolve) => {
+      resolveB = resolve;
+    });
+    vi.mocked(getOpenRouterRepo).mockImplementation((key) => ({
+      fetchModels: () =>
+        key === "fake-key-b"
+          ? promiseB
+          : Promise.resolve([fakeModel("model-a")]),
+      testConnection: async () => true,
+    }));
+
+    await loadOpenRouterModels("key-a");
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-a"),
+    ]);
+
+    const loadB = loadOpenRouterModels("key-b");
+    expect(getAppState().settings.openRouterModels).toEqual([]);
+    expect(getAppState().settings.openRouterModelsStatus).toBe("loading");
+
+    resolveB([fakeModel("model-b")]);
+    await loadB;
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-b"),
+    ]);
+    expect(getAppState().settings.openRouterModelsStatus).toBe("success");
+  });
+
+  it("reloads after success when the same key's secret changes", async () => {
+    seedApiKey({
+      id: "key-a",
+      name: "Key A",
+      provider: "openrouter",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      keySuffix: "aaaa",
+      keyFull: "fake-key-a-1",
+    });
+    const fetchModels = vi
+      .fn<() => Promise<ReturnType<typeof fakeModel>[]>>()
+      .mockResolvedValueOnce([fakeModel("model-old")])
+      .mockResolvedValueOnce([fakeModel("model-new")]);
+    vi.mocked(getOpenRouterRepo).mockReturnValue({
+      fetchModels,
+      testConnection: async () => true,
+    });
+
+    await loadOpenRouterModels("key-a");
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-old"),
+    ]);
+
+    produceAppState((draft) => {
+      draft.apiKeyById["key-a"].keyFull = "fake-key-a-2";
+    });
+
+    await loadOpenRouterModels("key-a");
+    expect(fetchModels).toHaveBeenCalledTimes(2);
+    expect(getOpenRouterRepo).toHaveBeenCalledWith("fake-key-a-2");
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-new"),
+    ]);
+    expect(getAppState().settings.openRouterModelsStatus).toBe("success");
+  });
+
+  it("ignores stale results when the same key's secret changes mid-request", async () => {
+    seedApiKey({
+      id: "key-a",
+      name: "Key A",
+      provider: "openrouter",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      keySuffix: "aaaa",
+      keyFull: "fake-key-a-1",
+    });
+
+    let resolveOld!: (models: ReturnType<typeof fakeModel>[]) => void;
+    let resolveNew!: (models: ReturnType<typeof fakeModel>[]) => void;
+    const oldPromise = new Promise<ReturnType<typeof fakeModel>[]>(
+      (resolve) => {
+        resolveOld = resolve;
+      },
+    );
+    const newPromise = new Promise<ReturnType<typeof fakeModel>[]>(
+      (resolve) => {
+        resolveNew = resolve;
+      },
+    );
+    vi.mocked(getOpenRouterRepo).mockImplementation((key) => ({
+      fetchModels: () => (key === "fake-key-a-2" ? newPromise : oldPromise),
+      testConnection: async () => true,
+    }));
+
+    const oldLoad = loadOpenRouterModels("key-a");
+    expect(getOpenRouterRepo).toHaveBeenCalledWith("fake-key-a-1");
+
+    produceAppState((draft) => {
+      draft.apiKeyById["key-a"].keyFull = "fake-key-a-2";
+    });
+
+    const newLoad = loadOpenRouterModels("key-a");
+    expect(getOpenRouterRepo).toHaveBeenCalledWith("fake-key-a-2");
+    expect(getAppState().settings.openRouterModelsStatus).toBe("loading");
+
+    resolveNew([fakeModel("model-new")]);
+    await newLoad;
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-new"),
+    ]);
+
+    resolveOld([fakeModel("model-old")]);
+    await oldLoad;
+    expect(getAppState().settings.openRouterModels).toEqual([
+      fakeModel("model-new"),
+    ]);
+    expect(getAppState().settings.openRouterModelsStatus).toBe("success");
   });
 });
 
