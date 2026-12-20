@@ -302,6 +302,7 @@ export class OpenRouterGenerateTextRepo extends BaseGenerateTextRepo {
       apiKey: this.apiKey,
       model: this.model,
       input,
+      providerRouting: this.providerRouting,
     });
   }
 }

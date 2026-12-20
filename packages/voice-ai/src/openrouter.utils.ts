@@ -35,10 +35,7 @@ export const OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL =
 /**
  * Create OpenAI client configured for OpenRouter
  */
-const createClient = (
-  apiKey: string,
-  customFetch?: CustomFetch,
-) => {
+const createClient = (apiKey: string, customFetch?: CustomFetch) => {
   return new OpenAI({
     apiKey: apiKey.trim(),
     baseURL: OPENROUTER_BASE_URL,
@@ -263,6 +260,7 @@ export const openrouterTestIntegration = async ({
 
 export type OpenRouterTranscribeAudioArgs = {
   apiKey: string;
+  baseUrl?: string;
   model?: string;
   blob: ArrayBuffer;
   ext: string;
@@ -288,6 +286,7 @@ const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
 
 export const openrouterTranscribeAudio = async ({
   apiKey,
+  baseUrl,
   model = OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   blob,
   ext,
@@ -297,6 +296,12 @@ export const openrouterTranscribeAudio = async ({
   customFetch,
 }: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
+  const normalizedBaseUrl = (baseUrl?.trim() || OPENROUTER_BASE_URL).replace(
+    /\/+$/,
+    "",
+  );
+  const normalizedModel = model.trim();
+  const normalizedPrompt = prompt?.trim();
   const normalizedLanguage = language?.trim();
   const normalizedExt = ext.trim().replace(/^\./, "").toLowerCase();
   if (!normalizedExt) {
@@ -309,7 +314,7 @@ export const openrouterTranscribeAudio = async ({
     prompt?: string;
     provider?: OpenRouterProviderRouting;
   } = {
-    model,
+    model: normalizedModel,
     input_audio: {
       data: arrayBufferToBase64(blob),
       format: normalizedExt,
@@ -319,8 +324,8 @@ export const openrouterTranscribeAudio = async ({
   if (normalizedLanguage && normalizedLanguage.toLowerCase() !== "auto") {
     requestBody.language = normalizedLanguage;
   }
-  if (prompt && prompt.trim()) {
-    requestBody.prompt = prompt;
+  if (normalizedPrompt) {
+    requestBody.prompt = normalizedPrompt;
   }
   if (
     providerRouting &&
@@ -329,19 +334,21 @@ export const openrouterTranscribeAudio = async ({
     requestBody.provider = providerRouting;
   }
 
-  const response = await fetchFn(
-    `${OPENROUTER_BASE_URL}/audio/transcriptions`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": OPENROUTER_APP_URL,
-        "X-Title": OPENROUTER_APP_NAME,
-      },
-      body: JSON.stringify(requestBody),
-    },
-  );
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-Title": OPENROUTER_APP_NAME,
+  };
+  const trimmedKey = apiKey.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+
+  const response = await fetchFn(`${normalizedBaseUrl}/audio/transcriptions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(requestBody),
+  });
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error");
@@ -371,6 +378,7 @@ export type OpenRouterStreamChatArgs = {
   apiKey: string;
   model: string;
   input: LlmChatInput;
+  providerRouting?: OpenRouterProviderRouting;
   customFetch?: CustomFetch;
 };
 
@@ -378,8 +386,14 @@ export async function* openrouterStreamChat({
   apiKey,
   model,
   input,
+  providerRouting,
   customFetch,
 }: OpenRouterStreamChatArgs): AsyncGenerator<LlmStreamEvent> {
   const client = createClient(apiKey, customFetch);
-  yield* openaiCompatibleStreamChat(client, model, input);
+  const extraBody =
+    providerRouting &&
+    Object.values(providerRouting).some((value) => value !== undefined)
+      ? { provider: providerRouting }
+      : undefined;
+  yield* openaiCompatibleStreamChat(client, model, input, extraBody);
 }

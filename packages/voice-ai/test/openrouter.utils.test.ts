@@ -5,6 +5,7 @@ import {
   OPENROUTER_APP_URL,
   OPENROUTER_BASE_URL,
   OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  openrouterStreamChat,
   openrouterTranscribeAudio,
 } from "../src/openrouter.utils";
 
@@ -19,9 +20,9 @@ const jsonResponse = (body: unknown, init?: ResponseInit) =>
 
 describe("openrouterTranscribeAudio", () => {
   it("transcribes audio with prompt and language", async () => {
-    const customFetch = vi.fn().mockResolvedValue(
-      jsonResponse({ text: "hello world" }),
-    );
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "hello world" }));
 
     const result = await openrouterTranscribeAudio({
       apiKey: " test-key ",
@@ -76,9 +77,7 @@ describe("openrouterTranscribeAudio", () => {
   });
 
   it("uses the provided model when specified", async () => {
-    const customFetch = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ text: "ok" }));
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
 
     await openrouterTranscribeAudio({
       apiKey: "key",
@@ -93,9 +92,7 @@ describe("openrouterTranscribeAudio", () => {
   });
 
   it("includes provider routing in the request body when provided", async () => {
-    const customFetch = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ text: "ok" }));
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
     const providerRouting = {
       data_collection: "deny" as const,
       zdr: false,
@@ -119,9 +116,7 @@ describe("openrouterTranscribeAudio", () => {
   });
 
   it("omits provider from the request body when provider routing is not provided", async () => {
-    const customFetch = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ text: "ok" }));
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
 
     await openrouterTranscribeAudio({
       apiKey: "key",
@@ -135,9 +130,7 @@ describe("openrouterTranscribeAudio", () => {
   });
 
   it("omits provider from the request body when provider routing has only undefined fields", async () => {
-    const customFetch = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ text: "ok" }));
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
 
     await openrouterTranscribeAudio({
       apiKey: "key",
@@ -159,11 +152,12 @@ describe("openrouterTranscribeAudio", () => {
   });
 
   it("throws with status code and response text on HTTP error", async () => {
-    const customFetch = vi
-      .fn()
-      .mockResolvedValue(
-        new Response("rate limited", { status: 429, statusText: "Too Many Requests" }),
-      );
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response("rate limited", {
+        status: 429,
+        statusText: "Too Many Requests",
+      }),
+    );
 
     await expect(
       openrouterTranscribeAudio({
@@ -296,6 +290,73 @@ describe("openrouterTranscribeAudio", () => {
     ).rejects.toThrow(/500.*Unknown error/);
   });
 
+  it("uses a custom base url and strips trailing slashes", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      baseUrl: " https://proxy.example.com/v1/ ",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    });
+
+    expect(customFetch.mock.calls[0][0]).toBe(
+      "https://proxy.example.com/v1/audio/transcriptions",
+    );
+  });
+
+  it("trims model and prompt before sending", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      model: "  custom/model  ",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      prompt: "  vocab  ",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body.model).toBe("custom/model");
+    expect(body.prompt).toBe("vocab");
+  });
+
+  it("ignores whitespace-only prompt", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      prompt: "   ",
+      customFetch,
+    });
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("prompt");
+  });
+
+  it("omits Authorization header when api key is blank", async () => {
+    const customFetch = vi.fn().mockResolvedValue(jsonResponse({ text: "ok" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "   ",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    });
+
+    const headers = customFetch.mock.calls[0][1].headers;
+    expect(headers).not.toHaveProperty("Authorization");
+    expect(headers).toEqual({
+      "Content-Type": "application/json",
+      "HTTP-Referer": OPENROUTER_APP_URL,
+      "X-Title": OPENROUTER_APP_NAME,
+    });
+  });
+
   it("encodes large audio buffers without overflowing the stack", async () => {
     const bytes = new Uint8Array(1_000_000);
     for (let i = 0; i < bytes.length; i += 1) {
@@ -319,5 +380,108 @@ describe("openrouterTranscribeAudio", () => {
     expect(decoded.length).toBe(bytes.length);
     expect(decoded[0]).toBe(bytes[0]);
     expect(decoded[bytes.length - 1]).toBe(bytes[bytes.length - 1]);
+  });
+});
+
+describe("openrouterStreamChat", () => {
+  const sseResponse = () =>
+    new Response(
+      [
+        `data: ${JSON.stringify({
+          id: "chunk-1",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "openai/gpt-4o-mini",
+          choices: [
+            {
+              index: 0,
+              delta: { content: "hi" },
+              finish_reason: null,
+            },
+          ],
+        })}`,
+        "",
+        `data: ${JSON.stringify({
+          id: "chunk-2",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "openai/gpt-4o-mini",
+          choices: [
+            {
+              index: 0,
+              delta: {},
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+        })}`,
+        "",
+        "data: [DONE]",
+        "",
+      ].join("\n"),
+      {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      },
+    );
+
+  it("forwards provider routing in the request body", async () => {
+    const customFetch = vi.fn().mockResolvedValue(sseResponse());
+    const events = [];
+
+    for await (const event of openrouterStreamChat({
+      apiKey: "key",
+      model: "openai/gpt-4o-mini",
+      input: { messages: [{ role: "user", content: "hello" }] },
+      providerRouting: { data_collection: "deny", zdr: true },
+      customFetch,
+    })) {
+      events.push(event);
+    }
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body.stream).toBe(true);
+    expect(body.provider).toEqual({ data_collection: "deny", zdr: true });
+    expect(events).toContainEqual({ type: "text-delta", text: "hi" });
+  });
+
+  it("omits provider when provider routing is not provided", async () => {
+    const customFetch = vi.fn().mockResolvedValue(sseResponse());
+
+    for await (const _event of openrouterStreamChat({
+      apiKey: "key",
+      model: "openai/gpt-4o-mini",
+      input: { messages: [{ role: "user", content: "hello" }] },
+      customFetch,
+    })) {
+      void _event;
+    }
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
+  });
+
+  it("omits provider when provider routing has only undefined fields", async () => {
+    const customFetch = vi.fn().mockResolvedValue(sseResponse());
+
+    for await (const _event of openrouterStreamChat({
+      apiKey: "key",
+      model: "openai/gpt-4o-mini",
+      input: { messages: [{ role: "user", content: "hello" }] },
+      providerRouting: {
+        order: undefined,
+        only: undefined,
+        ignore: undefined,
+        allow_fallbacks: undefined,
+        data_collection: undefined,
+        zdr: undefined,
+      },
+      customFetch,
+    })) {
+      void _event;
+    }
+
+    const body = JSON.parse(customFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("provider");
   });
 });

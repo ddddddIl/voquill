@@ -4,6 +4,7 @@ const tauriFetch = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/plugin-http", () => ({ fetch: tauriFetch }));
 
+import { OPENROUTER_APP_NAME, OPENROUTER_APP_URL } from "@voquill/voice-ai";
 import { openaiCompatibleTranscribeAudio } from "./openai-compatible-transcribe.utils";
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -48,6 +49,8 @@ describe("openaiCompatibleTranscribeAudio", () => {
       expect(init.headers).toEqual({
         Authorization: "Bearer or-key",
         "Content-Type": "application/json",
+        "HTTP-Referer": OPENROUTER_APP_URL,
+        "X-Title": OPENROUTER_APP_NAME,
       });
       expect(JSON.parse(init.body)).toEqual({
         model: "openai/whisper-large-v3",
@@ -74,7 +77,11 @@ describe("openaiCompatibleTranscribeAudio", () => {
 
       const [url, init] = tauriFetch.mock.calls[0];
       expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
-      expect(init.headers).toEqual({ "Content-Type": "application/json" });
+      expect(init.headers).toEqual({
+        "Content-Type": "application/json",
+        "HTTP-Referer": OPENROUTER_APP_URL,
+        "X-Title": OPENROUTER_APP_NAME,
+      });
       expect(JSON.parse(init.body)).toEqual({
         model: "openai/whisper-large-v3",
         input_audio: {
@@ -109,6 +116,81 @@ describe("openaiCompatibleTranscribeAudio", () => {
       });
       expect(payload).not.toHaveProperty("prompt");
       expect(payload).not.toHaveProperty("language");
+    });
+
+    it("normalizes ext, trims model and prompt, and ignores case-insensitive AUTO", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "ok" }));
+      const blob = createAudio(8);
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/",
+        model: "  openai/whisper-large-v3  ",
+        blob,
+        ext: ".WAV",
+        prompt: "  vocab  ",
+        language: "AUTO",
+      });
+
+      const payload = JSON.parse(tauriFetch.mock.calls[0][1].body);
+      expect(payload).toEqual({
+        model: "openai/whisper-large-v3",
+        input_audio: {
+          data: Buffer.from(blob).toString("base64"),
+          format: "wav",
+        },
+        prompt: "vocab",
+      });
+    });
+
+    it("ignores whitespace-only prompt", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "ok" }));
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3",
+        blob: createAudio(8),
+        ext: "wav",
+        prompt: "   ",
+      });
+
+      const payload = JSON.parse(tauriFetch.mock.calls[0][1].body);
+      expect(payload).not.toHaveProperty("prompt");
+    });
+
+    it("rejects null response body safely", async () => {
+      tauriFetch.mockResolvedValueOnce(
+        new Response("null", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+      await expect(
+        openaiCompatibleTranscribeAudio({
+          baseUrl: "https://openrouter.ai/api/v1",
+          model: "openai/whisper-large-v3",
+          blob: createAudio(8),
+          ext: "wav",
+        }),
+      ).rejects.toThrow("OpenRouter transcription response is missing text");
+    });
+
+    it("rejects invalid JSON response body", async () => {
+      tauriFetch.mockResolvedValueOnce(
+        new Response("not json", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+      await expect(
+        openaiCompatibleTranscribeAudio({
+          baseUrl: "https://openrouter.ai/api/v1",
+          model: "openai/whisper-large-v3",
+          blob: createAudio(8),
+          ext: "wav",
+        }),
+      ).rejects.toThrow("OpenRouter transcription returned invalid JSON");
     });
 
     it("encodes large buffers without overflowing the call stack", async () => {
@@ -192,7 +274,7 @@ describe("openaiCompatibleTranscribeAudio", () => {
           ext: "wav",
         }),
       ).rejects.toThrow(
-        "OpenAI Compatible transcription failed: 401 - invalid api key",
+        "OpenRouter transcription failed (401): invalid api key",
       );
     });
 
