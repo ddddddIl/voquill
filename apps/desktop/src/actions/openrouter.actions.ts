@@ -9,7 +9,35 @@ import { getOpenRouterRepo } from "../repos/openrouter.repo";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import { updateApiKey } from "./api-key.actions";
 
-const favoriteToggleQueues = new Map<string, Promise<void>>();
+const configUpdateQueues = new Map<string, Promise<void>>();
+
+const enqueueOpenRouterConfigUpdate = async (
+  apiKeyId: string,
+  updater: (config: OpenRouterConfig) => OpenRouterConfig,
+): Promise<void> => {
+  const previous = configUpdateQueues.get(apiKeyId) ?? Promise.resolve();
+  const task = previous.then(async () => {
+    const state = getAppState();
+    const apiKey = getRec(state.apiKeyById, apiKeyId);
+    if (!apiKey) return;
+
+    await updateApiKey({
+      id: apiKeyId,
+      openRouterConfig: updater(apiKey.openRouterConfig ?? {}),
+    });
+  });
+
+  const queueEntry = task.catch(() => {});
+  configUpdateQueues.set(apiKeyId, queueEntry);
+
+  try {
+    await task;
+  } finally {
+    if (configUpdateQueues.get(apiKeyId) === queueEntry) {
+      configUpdateQueues.delete(apiKeyId);
+    }
+  }
+};
 
 /**
  * Load models from OpenRouter API.
@@ -102,20 +130,10 @@ export const updateOpenRouterProviderRouting = async (
   apiKeyId: string,
   routing: OpenRouterProviderRouting,
 ): Promise<void> => {
-  const state = getAppState();
-  const apiKey = getRec(state.apiKeyById, apiKeyId);
-  if (!apiKey) return;
-
-  const existingConfig = apiKey.openRouterConfig ?? {};
-  const newConfig: OpenRouterConfig = {
+  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => ({
     ...existingConfig,
     providerRouting: normalizeOpenRouterProviderRouting(routing),
-  };
-
-  await updateApiKey({
-    id: apiKeyId,
-    openRouterConfig: newConfig,
-  });
+  }));
 };
 
 /**
@@ -126,15 +144,7 @@ export const toggleOpenRouterFavoriteModel = async (
   apiKeyId: string,
   modelId: string,
 ): Promise<void> => {
-  const previous = favoriteToggleQueues.get(apiKeyId) ?? Promise.resolve();
-  const task = previous.then(async () => {
-    const state = getAppState();
-    const apiKey = getRec(state.apiKeyById, apiKeyId);
-    if (!apiKey) return;
-
-    const existingConfig = apiKey.openRouterConfig ?? {};
-
-    // If user hasn't customized favorites yet, initialize from defaults
+  await enqueueOpenRouterConfigUpdate(apiKeyId, (existingConfig) => {
     const favorites = existingConfig.favoriteModels ?? [
       ...OPENROUTER_FAVORITE_MODELS,
     ];
@@ -143,27 +153,11 @@ export const toggleOpenRouterFavoriteModel = async (
       ? favorites.filter((id) => id !== modelId)
       : [...favorites, modelId];
 
-    const newConfig: OpenRouterConfig = {
+    return {
       ...existingConfig,
       favoriteModels: newFavorites,
     };
-
-    await updateApiKey({
-      id: apiKeyId,
-      openRouterConfig: newConfig,
-    });
   });
-
-  const queueEntry = task.catch(() => {});
-  favoriteToggleQueues.set(apiKeyId, queueEntry);
-
-  try {
-    await task;
-  } finally {
-    if (favoriteToggleQueues.get(apiKeyId) === queueEntry) {
-      favoriteToggleQueues.delete(apiKeyId);
-    }
-  }
 };
 
 /**

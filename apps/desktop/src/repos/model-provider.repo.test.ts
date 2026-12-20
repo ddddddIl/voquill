@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { OPENROUTER_APP_NAME, OPENROUTER_APP_URL } from "@voquill/voice-ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriFetch = vi.hoisted(() => vi.fn());
 
@@ -32,11 +33,25 @@ const errorResponse = (status = 500) => ({
   json: async () => ({}),
 });
 
-const authHeaders = { headers: { Authorization: `Bearer ${apiKey}` } };
+const baseHeaders = {
+  "HTTP-Referer": OPENROUTER_APP_URL,
+  "X-Title": OPENROUTER_APP_NAME,
+};
+
+const authHeaders = {
+  headers: { ...baseHeaders, Authorization: `Bearer ${apiKey}` },
+};
+
+const noAuthHeaders = { headers: baseHeaders };
 
 describe("OpenRouterModelProviderRepo", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
   afterEach(() => {
     tauriFetch.mockReset();
+    vi.restoreAllMocks();
   });
 
   it("supports transcription models", () => {
@@ -93,7 +108,7 @@ describe("OpenRouterModelProviderRepo", () => {
       await new OpenRouterModelProviderRepo().getTranscriptionModels({});
 
     expect(models).toEqual(["openai/gpt-4o-transcribe"]);
-    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, { headers: {} });
+    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, noAuthHeaders);
   });
 
   it("falls back to the audio transcription endpoint when the primary endpoint returns non-2xx", async () => {
@@ -239,10 +254,8 @@ describe("OpenRouterModelProviderRepo", () => {
 
     expect(models).toEqual(["deepgram/nova-3"]);
     expect(tauriFetch).toHaveBeenCalledTimes(2);
-    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, { headers: {} });
-    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, {
-      headers: {},
-    });
+    expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, noAuthHeaders);
+    expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, noAuthHeaders);
   });
 
   it("falls back to default models when both endpoints fail", async () => {
@@ -319,5 +332,35 @@ describe("OpenRouterModelProviderRepo", () => {
 
     expect(models).toEqual(FALLBACK);
     expect(tauriFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("trims surrounding whitespace from the api key before building the authorization header", async () => {
+    tauriFetch.mockResolvedValue(
+      okResponse({ data: [{ id: "deepgram/nova-3" }] }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: `  ${apiKey}  `,
+      });
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(1);
+    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, authHeaders);
+  });
+
+  it("omits the authorization header when the api key is whitespace only", async () => {
+    tauriFetch.mockResolvedValue(
+      okResponse({ data: [{ id: "deepgram/nova-3" }] }),
+    );
+
+    const models =
+      await new OpenRouterModelProviderRepo().getTranscriptionModels({
+        apiKey: "   ",
+      });
+
+    expect(models).toEqual(["deepgram/nova-3"]);
+    expect(tauriFetch).toHaveBeenCalledTimes(1);
+    expect(tauriFetch).toHaveBeenCalledWith(PRIMARY_URL, noAuthHeaders);
   });
 });

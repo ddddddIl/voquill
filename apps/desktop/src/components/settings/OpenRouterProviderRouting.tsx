@@ -189,9 +189,11 @@ export const OpenRouterProviderRouting = ({
   const handleDataCollectionChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       if (controlsDisabled) return;
+      const value = event.target.value;
+      if (value !== "allow" && value !== "deny") return;
       void saveRouting((current) => ({
         ...current,
-        data_collection: event.target.value as "allow" | "deny",
+        data_collection: value,
       }));
     },
     [controlsDisabled, saveRouting],
@@ -358,7 +360,6 @@ export const OpenRouterProviderRouting = ({
                   <Checkbox
                     checked={allowFallbacks}
                     onChange={handleFallbacksChange}
-                    disabled={controlsDisabled}
                     size="small"
                   />
                 }
@@ -376,7 +377,7 @@ export const OpenRouterProviderRouting = ({
               />
             </Box>
 
-            {/* Zero Data Retention */}
+            {/* Do not retain data */}
             <Box>
               <FormControlLabel
                 disabled={controlsDisabled}
@@ -384,17 +385,16 @@ export const OpenRouterProviderRouting = ({
                   <Checkbox
                     checked={zdr}
                     onChange={handleZdrChange}
-                    disabled={controlsDisabled}
                     size="small"
                   />
                 }
                 label={
                   <Box>
                     <Typography variant="body2">
-                      <FormattedMessage defaultMessage="Zero Data Retention (ZDR)" />
+                      <FormattedMessage defaultMessage="Do not retain data" />
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      <FormattedMessage defaultMessage="Only use providers that do not retain data" />
+                      <FormattedMessage defaultMessage="Only use providers that do not store your requests" />
                     </Typography>
                   </Box>
                 }
@@ -414,7 +414,7 @@ export const OpenRouterProviderRouting = ({
                 <FormControlLabel
                   value="allow"
                   disabled={controlsDisabled}
-                  control={<Radio size="small" disabled={controlsDisabled} />}
+                  control={<Radio size="small" />}
                   label={
                     <Box>
                       <Typography variant="body2">
@@ -430,7 +430,7 @@ export const OpenRouterProviderRouting = ({
                 <FormControlLabel
                   value="deny"
                   disabled={controlsDisabled}
-                  control={<Radio size="small" disabled={controlsDisabled} />}
+                  control={<Radio size="small" />}
                   label={
                     <Box>
                       <Typography variant="body2">

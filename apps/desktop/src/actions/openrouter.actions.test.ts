@@ -10,12 +10,16 @@ import {
   setAppState,
   useAppStore,
 } from "../store";
-import { toggleOpenRouterFavoriteModel } from "./openrouter.actions";
+import {
+  toggleOpenRouterFavoriteModel,
+  updateOpenRouterProviderRouting,
+} from "./openrouter.actions";
 
 const fakes = vi.hoisted(() => ({
   apiKeys: new Map<string, ApiKey>(),
   updates: [] as UpdateApiKeyPayload[],
   updateGate: null as Promise<void> | null,
+  failNextUpdate: false,
 }));
 
 vi.mock("../repos", () => ({
@@ -24,6 +28,10 @@ vi.mock("../repos", () => ({
       fakes.updates.push(payload);
       if (fakes.updateGate) {
         await fakes.updateGate;
+      }
+      if (fakes.failNextUpdate) {
+        fakes.failNextUpdate = false;
+        throw new Error("update failed");
       }
       const current = fakes.apiKeys.get(payload.id);
       if (!current) {
@@ -78,6 +86,7 @@ beforeEach(() => {
   fakes.apiKeys.clear();
   fakes.updates = [];
   fakes.updateGate = null;
+  fakes.failNextUpdate = false;
 });
 
 describe("toggleOpenRouterFavoriteModel", () => {
@@ -152,5 +161,53 @@ describe("toggleOpenRouterFavoriteModel", () => {
 
     expect(fakes.updates).toEqual([]);
     expect(currentConfig()).toBeUndefined();
+  });
+
+  it("preserves routing and favorite changes made concurrently", async () => {
+    seedKey();
+    let release!: () => void;
+    fakes.updateGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const routing = {
+      order: ["anthropic"],
+      allow_fallbacks: false,
+      data_collection: "deny" as const,
+      zdr: true,
+    };
+    const routingUpdate = updateOpenRouterProviderRouting(apiKeyId, routing);
+    const favoriteUpdate = toggleOpenRouterFavoriteModel(
+      apiKeyId,
+      "openai/gpt-5",
+    );
+    await Promise.resolve();
+    release();
+    await Promise.all([routingUpdate, favoriteUpdate]);
+
+    const config = currentConfig();
+    expect(config?.providerRouting).toEqual(routing);
+    expect(config?.favoriteModels).toEqual([
+      ...defaultFavorites,
+      "openai/gpt-5",
+    ]);
+  });
+
+  it("runs the next queued update after a previous update fails", async () => {
+    seedKey();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    fakes.failNextUpdate = true;
+
+    const first = toggleOpenRouterFavoriteModel(apiKeyId, "openai/gpt-5");
+    const second = toggleOpenRouterFavoriteModel(apiKeyId, "anthropic/claude");
+
+    await expect(first).rejects.toThrow("update failed");
+    await second;
+    errorSpy.mockRestore();
+
+    expect(currentConfig()?.favoriteModels).toEqual([
+      ...defaultFavorites,
+      "anthropic/claude",
+    ]);
   });
 });
