@@ -12,6 +12,8 @@ import {
   GEMINI_TRANSCRIPTION_MODELS,
   OPENLLM_BASE_URL,
   OPENLLM_MODELS,
+  OPENROUTER_BASE_URL,
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
   XAI_TRANSCRIPTION_MODELS,
 } from "@voquill/voice-ai";
 import { fetch } from "@tauri-apps/plugin-http";
@@ -485,27 +487,97 @@ export class SpeachesModelProviderRepo extends BaseModelProviderRepo {
   }
 }
 
+const OPENROUTER_MODELS_URL = `${OPENROUTER_BASE_URL}/models`;
+
+const OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS = [
+  OPENROUTER_DEFAULT_TRANSCRIPTION_MODEL,
+  "openai/gpt-4o-mini-transcribe",
+  "openai/gpt-4o-transcribe",
+  "openai/whisper-1",
+] as const;
+
+type OpenRouterListResponse = {
+  data?: unknown;
+};
+
+type OpenRouterModelEntry = {
+  id?: unknown;
+  architecture?: {
+    input_modalities?: unknown;
+  } | null;
+};
+
+function getOpenRouterModelId(model: unknown): string {
+  if (typeof model !== "object" || model === null) return "";
+  const { id } = model as OpenRouterModelEntry;
+  return typeof id === "string" ? id.trim() : "";
+}
+
+function isOpenRouterTranscriptionModel(model: unknown): boolean {
+  if (typeof model !== "object" || model === null) return false;
+  const { id, architecture } = model as OpenRouterModelEntry;
+  const modalities = architecture?.input_modalities;
+  if (
+    Array.isArray(modalities) &&
+    modalities.some(
+      (modality) =>
+        typeof modality === "string" && modality.toLowerCase() === "audio",
+    )
+  ) {
+    return true;
+  }
+  if (typeof id !== "string") return false;
+  const tokens = id
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return tokens.some(
+    (token) =>
+      token === "stt" ||
+      token.startsWith("whisper") ||
+      token.startsWith("transcrib"),
+  );
+}
+
 export class OpenRouterModelProviderRepo extends BaseModelProviderRepo {
   supportsGenerativeTextModels(): boolean {
     return true;
   }
 
   supportsTranscriptionModels(): boolean {
-    return false;
+    return true;
   }
 
   async getGenerativeTextModels(
     options: FetchModelsOptions,
   ): Promise<string[]> {
     if (!options.apiKey) return [];
-    return fetchOpenAICompatibleModels(
-      "https://openrouter.ai/api/v1/models",
-      options.apiKey,
-    );
+    return fetchOpenAICompatibleModels(OPENROUTER_MODELS_URL, options.apiKey);
   }
 
-  async getTranscriptionModels(): Promise<string[]> {
-    return [];
+  async getTranscriptionModels(options: FetchModelsOptions): Promise<string[]> {
+    try {
+      const headers: Record<string, string> = {};
+      if (options.apiKey) {
+        headers.Authorization = `Bearer ${options.apiKey}`;
+      }
+      const response = await fetch(OPENROUTER_MODELS_URL, { headers });
+      if (!response.ok) {
+        return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+      }
+      const payload = (await response.json()) as OpenRouterListResponse | null;
+      const data: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
+      const models = data
+        .filter(isOpenRouterTranscriptionModel)
+        .map(getOpenRouterModelId)
+        .filter(Boolean);
+      const unique = [...new Set(models)].sort();
+      return unique.length > 0
+        ? unique
+        : [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+    } catch {
+      return [...OPENROUTER_TRANSCRIPTION_FALLBACK_MODELS];
+    }
   }
 }
 
