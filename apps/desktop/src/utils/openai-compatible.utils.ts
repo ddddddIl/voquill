@@ -7,6 +7,19 @@ export const normalizeOpenAICompatibleBaseUrl = (
   return candidate.replace(/\/+$/, "");
 };
 
+export const isOpenRouterBaseUrl = (baseUrl?: string | null): boolean => {
+  if (!baseUrl) {
+    return false;
+  }
+
+  try {
+    const hostname = new URL(baseUrl.trim()).hostname.toLowerCase();
+    return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+};
+
 export const buildOpenAICompatibleUrl = (
   baseUrl?: string | null,
   includeV1Path?: boolean | null,
@@ -14,7 +27,27 @@ export const buildOpenAICompatibleUrl = (
   const normalized = normalizeOpenAICompatibleBaseUrl(baseUrl);
   const shouldIncludeV1 = includeV1Path ?? true;
 
-  // Check if the URL already ends with /v1
+  if (isOpenRouterBaseUrl(normalized)) {
+    const parsed = new URL(normalized);
+    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+
+    if (pathname === "/") {
+      return `${parsed.origin}${shouldIncludeV1 ? "/api/v1" : "/api"}`;
+    }
+
+    if (pathname === "/api") {
+      return `${parsed.origin}${shouldIncludeV1 ? "/api/v1" : "/api"}`;
+    }
+
+    if (pathname === "/v1") {
+      return `${parsed.origin}/api/v1`;
+    }
+
+    if (pathname === "/api/v1") {
+      return `${parsed.origin}/api/v1`;
+    }
+  }
+
   if (normalized.endsWith("/v1")) {
     return normalized;
   }
