@@ -14,10 +14,12 @@ describe("isOpenRouterBaseUrl", () => {
     expect(isOpenRouterBaseUrl("  https://OPENROUTER.AI/  ")).toBe(true);
     expect(isOpenRouterBaseUrl("https://openrouter.ai:8443")).toBe(true);
     expect(isOpenRouterBaseUrl("https://openrouter.ai.")).toBe(true);
-    expect(isOpenRouterBaseUrl("http://api.openrouter.ai./v1")).toBe(true);
   });
 
-  it("rejects non-http protocols", () => {
+  it("rejects plaintext http and non-https protocols", () => {
+    expect(isOpenRouterBaseUrl("http://openrouter.ai")).toBe(false);
+    expect(isOpenRouterBaseUrl("http://api.openrouter.ai./v1")).toBe(false);
+    expect(isOpenRouterBaseUrl("http://openrouter.ai/api/v1")).toBe(false);
     expect(isOpenRouterBaseUrl("ftp://openrouter.ai")).toBe(false);
     expect(isOpenRouterBaseUrl("file://openrouter.ai")).toBe(false);
     expect(isOpenRouterBaseUrl("ws://openrouter.ai")).toBe(false);

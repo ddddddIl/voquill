@@ -31,12 +31,179 @@ const DEFAULT_RECOVERY_OPTIONS: Omit<
   TranscriptionRecoveryOptions,
   "transcribe"
 > = {
-  maxAttempts: 2,
+  maxAttempts: 3,
   retryDelayMs: 1_500,
   getAttemptTimeoutMs: null,
 };
 
 const CANCELLED_REASON = "Cancelled";
+const MAX_RETRY_DELAY_MS = 10_000;
+const RETRYABLE_STATUS_CODES = new Set([408, 409, 425, 429]);
+
+const clampRetryAfterMs = (ms: number): number | null => {
+  if (!Number.isFinite(ms)) return null;
+  return Math.min(Math.max(ms, 0), MAX_RETRY_DELAY_MS);
+};
+
+const parseRetryAfterToken = (raw: string): number | null => {
+  const token = raw.trim().replace(/^["']|["']$/g, "");
+  if (!token) return null;
+  const seconds = Number(token);
+  if (Number.isFinite(seconds)) return seconds * 1000;
+  const dateMs = Date.parse(token);
+  if (Number.isFinite(dateMs)) return dateMs - Date.now();
+  return null;
+};
+
+const toFiniteNumber = (value: unknown): number | null => {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+};
+
+const readRetryAfterFromHeaders = (headers: unknown): number | null => {
+  if (typeof headers !== "object" || headers === null) return null;
+  if ("get" in headers && typeof headers.get === "function") {
+    try {
+      const raw = headers.get("retry-after");
+      if (typeof raw === "string") return parseRetryAfterToken(raw);
+    } catch {
+      return null;
+    }
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === "retry-after") {
+      return typeof value === "string" ? parseRetryAfterToken(value) : null;
+    }
+  }
+  return null;
+};
+
+const readRetryAfterFromError = (error: unknown): number | null => {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as Record<string, unknown>;
+  for (const key of ["retryAfterMs", "retry_after_ms"]) {
+    const ms = toFiniteNumber(record[key]);
+    if (ms !== null) return clampRetryAfterMs(ms);
+  }
+  for (const key of ["retryAfterSeconds", "retry_after_seconds"]) {
+    const seconds = toFiniteNumber(record[key]);
+    if (seconds !== null) return clampRetryAfterMs(seconds * 1000);
+  }
+  if (record.retryAfter !== undefined) {
+    const ms =
+      typeof record.retryAfter === "string"
+        ? parseRetryAfterToken(record.retryAfter)
+        : toFiniteNumber(record.retryAfter);
+    if (ms !== null) {
+      const normalized =
+        typeof record.retryAfter === "string"
+          ? ms
+          : (ms as number) * 1000;
+      return clampRetryAfterMs(normalized);
+    }
+  }
+  const headerMs = readRetryAfterFromHeaders(record.headers);
+  if (headerMs !== null) return clampRetryAfterMs(headerMs);
+  const response = record.response;
+  if (typeof response === "object" && response !== null) {
+    const responseHeaders = readRetryAfterFromHeaders(
+      (response as Record<string, unknown>).headers,
+    );
+    if (responseHeaders !== null) return clampRetryAfterMs(responseHeaders);
+  }
+  return null;
+};
+
+const parseRetryAfterFromText = (message: string): number | null => {
+  const msMatch = message.match(
+    /["']?retry_after_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i,
+  );
+  if (msMatch) return clampRetryAfterMs(Number(msMatch[1]));
+  const secondsMatch = message.match(
+    /["']?(?:retry_after_seconds|retryAfterSeconds)["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i,
+  );
+  if (secondsMatch) return clampRetryAfterMs(Number(secondsMatch[1]) * 1000);
+  const headerMatch =
+    message.match(
+      /["']?retry[-_ ]?after["']?\s*[:=]\s*["']([^"']+)["']/i,
+    ) ??
+    message.match(
+      /["']?retry[-_ ]?after["']?\s*[:=]\s*([^\s,;}\]]+)/i,
+    );
+  if (headerMatch) {
+    const ms = parseRetryAfterToken(headerMatch[1]);
+    if (ms !== null) return clampRetryAfterMs(ms);
+  }
+  const phraseMatch = message.match(
+    /\bretry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?)\b/i,
+  );
+  if (phraseMatch) {
+    const amount = Number(phraseMatch[1]);
+    const unit = phraseMatch[2].toLowerCase();
+    const ms = unit.startsWith("m") ? amount : amount * 1000;
+    return clampRetryAfterMs(ms);
+  }
+  return null;
+};
+
+const getRetryAfterMs = (error: unknown): number | null => {
+  const fromObject = readRetryAfterFromError(error);
+  if (fromObject !== null) return fromObject;
+  return parseRetryAfterFromText(toErrorMessage(error));
+};
+
+const isHttpStatus = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= 100 &&
+  value <= 599;
+
+const readStatusFromError = (error: unknown): number | null => {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as Record<string, unknown>;
+  for (const key of ["status", "statusCode"]) {
+    if (isHttpStatus(record[key])) return record[key];
+  }
+  const response = record.response;
+  if (typeof response === "object" && response !== null) {
+    const status = (response as Record<string, unknown>).status;
+    if (isHttpStatus(status)) return status;
+  }
+  const code = toFiniteNumber(record.code);
+  if (isHttpStatus(code)) return code;
+  return null;
+};
+
+const parseStatusFromText = (message: string): number | null => {
+  const patterns = [
+    /\b(?:http|status|code)\b[^0-9]{0,8}([45]\d{2})\b/i,
+    /\(([45]\d{2})\)/,
+    /\bfailed\b[^0-9]{0,16}([45]\d{2})\b/i,
+    /^\s*(?:error[:\s]+)?([45]\d{2})\b/i,
+    /\b([45]\d{2})\s+(?:bad request|unauthorized|forbidden|not found|method not allowed|conflict|payload too large|unprocessable|too many requests|internal server error|not implemented|bad gateway|service unavailable|gateway timeout|request timeout)\b/i,
+  ];
+  for (const pattern of patterns) {
+    const match = message.match(pattern);
+    if (match) return Number(match[1]);
+  }
+  return null;
+};
+
+const getErrorStatus = (error: unknown): number | null => {
+  const fromObject = readStatusFromError(error);
+  if (fromObject !== null) return fromObject;
+  return parseStatusFromText(toErrorMessage(error));
+};
+
+const isRetryableError = (error: unknown): boolean => {
+  const status = getErrorStatus(error);
+  if (status === null) return true;
+  return status >= 500 || RETRYABLE_STATUS_CODES.has(status);
+};
 
 /**
  * The single owner of how a dictation's recording becomes text. With a
@@ -174,6 +341,7 @@ export class RecoverableTranscriptionSession implements TranscriptionSession {
       (sampleCount / sampleRate) * 1000,
     );
     let failureReason = "Transcription failed";
+    let lastError: unknown = null;
 
     for (let attempt = 1; attempt <= this.options.maxAttempts; attempt++) {
       try {
@@ -192,6 +360,7 @@ export class RecoverableTranscriptionSession implements TranscriptionSession {
           return this.cancelled(context.metadata, warnings);
         }
         failureReason = toErrorMessage(error);
+        lastError = error;
         if (error instanceof TranscriptionUnsupportedError) {
           return {
             rawTranscript: null,
@@ -207,14 +376,22 @@ export class RecoverableTranscriptionSession implements TranscriptionSession {
         getLogger().warning(
           `[${this.name}] transcription attempt ${attempt}/${this.options.maxAttempts} failed: ${failureReason}`,
         );
+        if (!isRetryableError(error)) {
+          getLogger().warning(
+            `[${this.name}] not retrying non-retryable error: ${failureReason}`,
+          );
+          break;
+        }
       }
 
       if (attempt < this.options.maxAttempts) {
+        const retryAfterMs = getRetryAfterMs(lastError);
+        const delayMs = Math.min(
+          retryAfterMs ?? this.options.retryDelayMs * attempt,
+          MAX_RETRY_DELAY_MS,
+        );
         try {
-          await abortableDelay(
-            this.options.retryDelayMs * attempt,
-            this.lifetime.signal,
-          );
+          await abortableDelay(delayMs, this.lifetime.signal);
         } catch {
           return this.cancelled(context.metadata, warnings);
         }

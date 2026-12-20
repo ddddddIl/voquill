@@ -47,6 +47,7 @@ const noAuthHeaders = { headers: baseHeaders };
 describe("OpenRouterModelProviderRepo", () => {
   beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -258,29 +259,31 @@ describe("OpenRouterModelProviderRepo", () => {
     expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, noAuthHeaders);
   });
 
-  it("falls back to default models when both endpoints fail", async () => {
+  it("throws when both endpoints fail instead of masking the outage", async () => {
     tauriFetch.mockResolvedValue(errorResponse(500));
 
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey,
-      });
+    await expect(
+      new OpenRouterModelProviderRepo().getTranscriptionModels({ apiKey }),
+    ).rejects.toThrow(
+      `Failed to fetch OpenRouter transcription models: ${PRIMARY_URL}: HTTP 500; ${SECONDARY_URL}: HTTP 500`,
+    );
 
-    expect(models).toEqual(FALLBACK);
     expect(tauriFetch).toHaveBeenCalledTimes(2);
     expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
     expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to default models when both requests throw", async () => {
+  it("throws when both requests fail with network errors", async () => {
     tauriFetch.mockRejectedValue(new Error("network error"));
 
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey,
-      });
+    await expect(
+      new OpenRouterModelProviderRepo().getTranscriptionModels({ apiKey }),
+    ).rejects.toThrow(
+      `Failed to fetch OpenRouter transcription models: ${PRIMARY_URL}: network error; ${SECONDARY_URL}: network error`,
+    );
 
-    expect(models).toEqual(FALLBACK);
     expect(tauriFetch).toHaveBeenCalledTimes(2);
     expect(tauriFetch).toHaveBeenNthCalledWith(1, PRIMARY_URL, authHeaders);
     expect(tauriFetch).toHaveBeenNthCalledWith(2, SECONDARY_URL, authHeaders);
@@ -302,21 +305,37 @@ describe("OpenRouterModelProviderRepo", () => {
     expect(tauriFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("falls back to default models when the secondary response is invalid JSON", async () => {
-    tauriFetch.mockResolvedValueOnce(errorResponse(500)).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => {
-        throw new SyntaxError("Unexpected token");
-      },
-    });
-
-    const models =
-      await new OpenRouterModelProviderRepo().getTranscriptionModels({
-        apiKey,
+  it("throws when the primary fails and the secondary response is invalid JSON", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(errorResponse(500))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("Unexpected token");
+        },
       });
 
-    expect(models).toEqual(FALLBACK);
+    await expect(
+      new OpenRouterModelProviderRepo().getTranscriptionModels({ apiKey }),
+    ).rejects.toThrow(
+      `Failed to fetch OpenRouter transcription models: ${PRIMARY_URL}: HTTP 500; ${SECONDARY_URL}: invalid JSON response`,
+    );
+
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws when both endpoints return an unexpected response shape", async () => {
+    tauriFetch
+      .mockResolvedValueOnce(okResponse({ data: "not-an-array" }))
+      .mockResolvedValueOnce(okResponse({ data: { id: "deepgram/nova-3" } }));
+
+    await expect(
+      new OpenRouterModelProviderRepo().getTranscriptionModels({ apiKey }),
+    ).rejects.toThrow(
+      `Failed to fetch OpenRouter transcription models: ${PRIMARY_URL}: unexpected response format; ${SECONDARY_URL}: unexpected response format`,
+    );
+
     expect(tauriFetch).toHaveBeenCalledTimes(2);
   });
 
