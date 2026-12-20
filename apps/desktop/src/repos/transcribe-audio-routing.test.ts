@@ -60,15 +60,18 @@ beforeEach(() => {
 describe("normalizeOpenRouterProviderRouting", () => {
   it("defaults to denying data collection with zdr off", () => {
     expect(normalizeOpenRouterProviderRouting()).toEqual({
+      allow_fallbacks: true,
       data_collection: "deny",
       zdr: false,
     });
     expect(normalizeOpenRouterProviderRouting(null)).toEqual({
+      allow_fallbacks: true,
       data_collection: "deny",
       zdr: false,
     });
     expect(normalizeOpenRouterProviderRouting({ order: ["openai"] })).toEqual({
       order: ["openai"],
+      allow_fallbacks: true,
       data_collection: "deny",
       zdr: false,
     });
@@ -140,6 +143,7 @@ describe("getTranscribeAudioRepo", () => {
 
     expect(result.text).toBe("hello");
     expect(getRequestBody().provider).toEqual({
+      allow_fallbacks: true,
       data_collection: "deny",
       zdr: false,
     });
@@ -170,6 +174,7 @@ describe("getTranscribeAudioRepo", () => {
 
     expect(getRequestBody().provider).toEqual({
       order: ["anthropic"],
+      allow_fallbacks: true,
       data_collection: "allow",
       zdr: true,
     });
