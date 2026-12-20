@@ -377,7 +377,7 @@ export const OpenRouterProviderRouting = ({
               />
             </Box>
 
-            {/* Do not retain data */}
+            {/* Zero Data Retention */}
             <Box>
               <FormControlLabel
                 disabled={controlsDisabled}
@@ -391,10 +391,10 @@ export const OpenRouterProviderRouting = ({
                 label={
                   <Box>
                     <Typography variant="body2">
-                      <FormattedMessage defaultMessage="Do not retain data" />
+                      <FormattedMessage defaultMessage="Zero Data Retention (ZDR)" />
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      <FormattedMessage defaultMessage="Only use providers that do not store your requests" />
+                      <FormattedMessage defaultMessage="Only use providers that do not retain data" />
                     </Typography>
                   </Box>
                 }
