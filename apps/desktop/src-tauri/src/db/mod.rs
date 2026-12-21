@@ -139,6 +139,8 @@ pub const CALENDAR_ACCOUNTS_MIGRATION_SQL: &str =
     include_str!("migrations/073_calendar_accounts.sql");
 pub const OUTPUT_INSERTION_MODES_MIGRATION_SQL: &str =
     include_str!("migrations/074_output_insertion_modes.sql");
+pub const HISTORY_RETENTION_LIMIT_MIGRATION_SQL: &str =
+    include_str!("migrations/075_history_retention_limit.sql");
 
 pub fn migrations() -> Vec<tauri_plugin_sql::Migration> {
     vec![
@@ -584,6 +586,12 @@ pub fn migrations() -> Vec<tauri_plugin_sql::Migration> {
             version: 74,
             description: "add_output_insertion_modes",
             sql: OUTPUT_INSERTION_MODES_MIGRATION_SQL,
+            kind: tauri_plugin_sql::MigrationKind::Up,
+        },
+        tauri_plugin_sql::Migration {
+            version: 75,
+            description: "add_history_retention_limit",
+            sql: HISTORY_RETENTION_LIMIT_MIGRATION_SQL,
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
     ]

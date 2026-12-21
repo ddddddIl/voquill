@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_DICTATION_LIMIT_MINUTES: i64 = 10;
+pub const DEFAULT_HISTORY_RETENTION_LIMIT: i64 = 20;
 
 #[derive(Clone, Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +87,8 @@ pub struct UserPreferences {
     pub typing_newline_mode: Option<String>,
     #[serde(default = "default_clipboard_exclude_history")]
     pub clipboard_exclude_history: bool,
+    #[serde(default = "default_history_retention_limit")]
+    pub history_retention_limit: i64,
 }
 
 fn default_clipboard_exclude_history() -> bool {
@@ -102,4 +105,8 @@ fn default_dictation_limit_minutes() -> i64 {
 
 fn default_dictation_audio_dim() -> f64 {
     1.0
+}
+
+fn default_history_retention_limit() -> i64 {
+    DEFAULT_HISTORY_RETENTION_LIMIT
 }

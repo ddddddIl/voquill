@@ -253,3 +253,138 @@ pub async fn delete_transcription(pool: SqlitePool, id: &str) -> Result<(), sqlx
 
     Ok(())
 }
+
+pub async fn fetch_prunable_transcriptions(
+    pool: SqlitePool,
+    max_count: u32,
+) -> Result<Vec<(String, Option<String>)>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, audio_path
+         FROM transcriptions
+         ORDER BY timestamp DESC, rowid DESC
+         LIMIT -1 OFFSET ?1",
+    )
+    .bind(max_count as i64)
+    .fetch_all(&pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<String, _>("id"),
+                row.get::<Option<String>, _>("audio_path"),
+            )
+        })
+        .collect())
+}
+
+pub async fn delete_transcriptions(pool: SqlitePool, ids: &[String]) -> Result<(), sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let mut transaction = pool.begin().await?;
+    for id in ids {
+        sqlx::query(
+            "DELETE FROM transcriptions
+             WHERE id = ?1",
+        )
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::TranscriptionAudioSnapshot;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        for migration in crate::db::migrations() {
+            sqlx::raw_sql(migration.sql).execute(&pool).await.unwrap();
+        }
+        pool
+    }
+
+    fn transcription(id: &str, timestamp: i64, failed: bool) -> Transcription {
+        Transcription {
+            id: id.to_string(),
+            transcript: if failed {
+                String::new()
+            } else {
+                format!("transcript {id}")
+            },
+            timestamp,
+            audio: if failed {
+                None
+            } else {
+                Some(TranscriptionAudioSnapshot {
+                    file_path: format!("{id}.wav"),
+                    duration_ms: 1000,
+                })
+            },
+            model_size: None,
+            inference_device: None,
+            raw_transcript: None,
+            sanitized_transcript: None,
+            transcription_prompt: None,
+            post_process_prompt: None,
+            transcription_api_key_id: None,
+            post_process_api_key_id: None,
+            transcription_mode: None,
+            post_process_mode: None,
+            post_process_device: None,
+            transcription_duration_ms: None,
+            postprocess_duration_ms: None,
+            warnings: None,
+            remote_status: None,
+            remote_device_id: None,
+        }
+    }
+
+    #[test]
+    fn prune_keeps_newest_by_timestamp_and_removes_failed_records() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            for item in [
+                transcription("oldest", 100, false),
+                transcription("failed-middle", 150, true),
+                transcription("tie-older", 200, false),
+                transcription("tie-newer", 200, false),
+                transcription("newest", 300, false),
+            ] {
+                insert_transcription(pool.clone(), &item).await.unwrap();
+            }
+
+            let stale = fetch_prunable_transcriptions(pool.clone(), 2)
+                .await
+                .unwrap();
+            let stale_ids: Vec<String> = stale.iter().map(|(id, _)| id.clone()).collect();
+            assert_eq!(stale_ids, vec!["tie-older", "failed-middle", "oldest"]);
+            assert_eq!(stale[1].1, None);
+
+            delete_transcriptions(pool.clone(), &stale_ids)
+                .await
+                .unwrap();
+
+            let remaining: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM transcriptions ORDER BY timestamp DESC, rowid DESC",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(remaining, vec!["newest", "tie-newer"]);
+        });
+    }
+}
