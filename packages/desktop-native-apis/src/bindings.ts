@@ -466,6 +466,14 @@ async setMenuIcon(variant: MenuIconVariant, updateAvailable: boolean) : Promise<
     else return { status: "error", error: e  as any };
 }
 },
+async setTrayLanguageMenu(items: TrayLanguageMenuItem[]) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_tray_language_menu", { items }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async setTrayLabels(labels: TrayMenuLabels) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_tray_labels", { labels }) };
@@ -1468,6 +1476,7 @@ export type Transcription = { id: string; transcript: string; timestamp: number;
 export type TranscriptionAudioData = { samples: number[]; sampleRate: number }
 export type TranscriptionAudioEntry = { id: string; transcript: string; durationMs: number | null }
 export type TranscriptionAudioSnapshot = { filePath: string; durationMs: number }
+export type TrayLanguageMenuItem = { code: string; label: string; checked: boolean }
 /**
  * Labels for the meeting section; an item is shown only when its label is
  * set. The status line is always disabled.
