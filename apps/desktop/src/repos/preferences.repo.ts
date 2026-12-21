@@ -1,9 +1,15 @@
 import {
   AgentMode,
+  DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+  DEFAULT_INSERTION_METHOD,
   DictationPillVisibility,
+  InsertionMethod,
+  isInsertionMethod,
+  isTypingNewlineMode,
   Nullable,
   PostProcessingMode,
   TranscriptionMode,
+  TypingNewlineMode,
   UserPreferences,
 } from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -53,7 +59,24 @@ type LocalUserPreferences = {
   useNewBackend: boolean;
   menuBarIconHidden: boolean;
   insertionMethod: Nullable<string>;
+  typingNewlineMode: Nullable<string>;
+  clipboardExcludeHistory: boolean;
   typingSpeedMs: Nullable<number>;
+};
+
+const normalizeInsertionMethod = (
+  value: Nullable<string>,
+): Nullable<InsertionMethod> => {
+  if (value === "paste") {
+    return DEFAULT_INSERTION_METHOD;
+  }
+  return isInsertionMethod(value) ? value : null;
+};
+
+const normalizeTypingNewlineMode = (
+  value: Nullable<string>,
+): Nullable<TypingNewlineMode> => {
+  return isTypingNewlineMode(value) ? value : null;
 };
 
 // Normalize post-processing mode for backwards compatibility
@@ -111,7 +134,10 @@ export const fromLocalPreferences = (
   dictationAudioDim: preferences.dictationAudioDim ?? 1.0,
   pasteKeybind: preferences.pasteKeybind ?? null,
   menuBarIconHidden: preferences.menuBarIconHidden ?? false,
-  insertionMethod: preferences.insertionMethod ?? null,
+  insertionMethod: normalizeInsertionMethod(preferences.insertionMethod),
+  typingNewlineMode: normalizeTypingNewlineMode(preferences.typingNewlineMode),
+  clipboardExcludeHistory:
+    preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   typingSpeedMs: preferences.typingSpeedMs ?? null,
 });
 
@@ -159,7 +185,10 @@ export const toLocalPreferences = (
   pasteKeybind: preferences.pasteKeybind ?? null,
   useNewBackend: true,
   menuBarIconHidden: preferences.menuBarIconHidden ?? false,
-  insertionMethod: preferences.insertionMethod ?? null,
+  insertionMethod: normalizeInsertionMethod(preferences.insertionMethod),
+  typingNewlineMode: normalizeTypingNewlineMode(preferences.typingNewlineMode),
+  clipboardExcludeHistory:
+    preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   typingSpeedMs: preferences.typingSpeedMs ?? null,
 });
 

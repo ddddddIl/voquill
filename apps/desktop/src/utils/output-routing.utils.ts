@@ -1,16 +1,135 @@
 import { invoke } from "@tauri-apps/api/core";
-import type {
-  RouteTranscriptOutputArgs,
-  RouteTranscriptOutputResult,
+import {
+  DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+  DEFAULT_INSERTION_METHOD,
+  DEFAULT_TYPING_NEWLINE_MODE,
+  HYBRID_PASTE_LENGTH_THRESHOLD,
+  type InsertionMethod,
+  type RouteTranscriptOutputArgs,
+  type RouteTranscriptOutputResult,
+  type TypingNewlineMode,
 } from "@voquill/types";
-import { getIntl } from "../i18n/intl";
 import { getAppState } from "../store";
-import { getLogger } from "./log.utils";
-import { sendPillFlashMessage } from "./overlay.utils";
 import { sanitizeIndentation } from "./string.utils";
 import { getMyUserPreferences } from "./user.utils";
 
-type PasteOutcome = "pasted" | "copied_to_clipboard";
+export const normalizeNewlines = (text: string): string =>
+  text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+const runOutputCommand = async (
+  command: string,
+  args: Record<string, unknown>,
+): Promise<void> => {
+  try {
+    await invoke(command, args);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${command} failed: ${detail}`, { cause: error });
+  }
+};
+
+const safePasteText = (
+  text: string,
+  keybind: string | null,
+  excludeFromHistory: boolean,
+): Promise<void> =>
+  runOutputCommand("safe_paste_text", { text, keybind, excludeFromHistory });
+
+const pasteAndKeepText = (
+  text: string,
+  keybind: string | null,
+  excludeFromHistory: boolean,
+): Promise<void> =>
+  runOutputCommand("paste_and_keep_text", {
+    text,
+    keybind,
+    excludeFromHistory,
+  });
+
+const insertViaAccessibility = (text: string): Promise<void> =>
+  runOutputCommand("insert_via_accessibility", { text });
+
+const simulateType = (
+  text: string,
+  delayMs: number,
+  newlineMode: TypingNewlineMode,
+): Promise<void> =>
+  runOutputCommand("simulate_type", { text, delayMs, newlineMode });
+
+const copyToClipboard = (
+  text: string,
+  excludeFromHistory: boolean,
+): Promise<void> =>
+  runOutputCommand("copy_to_clipboard", { text, excludeFromHistory });
+
+type LocalInsertionOptions = {
+  insertionMethod: InsertionMethod;
+  keybind: string | null;
+  excludeFromHistory: boolean;
+  typingSpeedMs: number;
+  typingNewlineMode: TypingNewlineMode;
+};
+
+const insertLocalTranscriptOutput = async (
+  text: string,
+  options: LocalInsertionOptions,
+): Promise<void> => {
+  const normalized = normalizeNewlines(text);
+  const sanitized = sanitizeIndentation(normalized);
+
+  switch (options.insertionMethod) {
+    case "safe_paste":
+      await safePasteText(
+        sanitized,
+        options.keybind,
+        options.excludeFromHistory,
+      );
+      return;
+    case "paste_keep":
+      await pasteAndKeepText(
+        sanitized,
+        options.keybind,
+        options.excludeFromHistory,
+      );
+      return;
+    case "accessibility":
+      await insertViaAccessibility(sanitized);
+      return;
+    case "type":
+      await simulateType(
+        sanitized,
+        options.typingSpeedMs,
+        options.typingNewlineMode,
+      );
+      return;
+    case "hybrid": {
+      const shouldPaste =
+        normalized.includes("\n") ||
+        normalized.length > HYBRID_PASTE_LENGTH_THRESHOLD;
+      if (shouldPaste) {
+        await safePasteText(
+          sanitized,
+          options.keybind,
+          options.excludeFromHistory,
+        );
+      } else {
+        await simulateType(
+          sanitized,
+          options.typingSpeedMs,
+          options.typingNewlineMode,
+        );
+      }
+      return;
+    }
+    case "copy_only":
+      await copyToClipboard(sanitized, options.excludeFromHistory);
+      return;
+    default: {
+      const unsupported: never = options.insertionMethod;
+      throw new Error(`Unsupported insertion method: ${String(unsupported)}`);
+    }
+  }
+};
 
 export const routeTranscriptOutput = async (
   args: RouteTranscriptOutputArgs,
@@ -43,21 +162,35 @@ export const routeTranscriptOutput = async (
     };
   }
 
-  const insertionMethod =
-    currentApp?.insertionMethod ?? prefs?.insertionMethod ?? "paste";
+  const insertionMethod: InsertionMethod =
+    currentApp?.insertionMethod ??
+    prefs?.insertionMethod ??
+    DEFAULT_INSERTION_METHOD;
+
+  const typingNewlineMode: TypingNewlineMode =
+    currentApp?.typingNewlineMode ??
+    prefs?.typingNewlineMode ??
+    DEFAULT_TYPING_NEWLINE_MODE;
+
+  const excludeFromHistory =
+    currentApp?.clipboardExcludeHistory ??
+    prefs?.clipboardExcludeHistory ??
+    DEFAULT_CLIPBOARD_EXCLUDE_HISTORY;
 
   const typingSpeedMs = currentApp?.typingSpeedMs ?? prefs?.typingSpeedMs ?? 5;
 
-  if (insertionMethod === "type") {
-    await insertLocalTranscriptOutputViaTyping(args.text, typingSpeedMs);
-  } else {
-    const pasteKeybind =
-      state.supportsPasteKeybinds === "global"
-        ? (prefs?.pasteKeybind ?? null)
-        : (currentApp?.pasteKeybind ?? prefs?.pasteKeybind ?? null);
+  const pasteKeybind =
+    state.supportsPasteKeybinds === "global"
+      ? (prefs?.pasteKeybind ?? null)
+      : (currentApp?.pasteKeybind ?? prefs?.pasteKeybind ?? null);
 
-    await insertLocalTranscriptOutputViaPaste(args.text, pasteKeybind);
-  }
+  await insertLocalTranscriptOutput(args.text, {
+    insertionMethod,
+    keybind: pasteKeybind,
+    excludeFromHistory,
+    typingSpeedMs,
+    typingNewlineMode,
+  });
 
   return {
     delivered: true,
@@ -68,31 +201,18 @@ export const routeTranscriptOutput = async (
 export const insertLocalTranscriptOutputViaPaste = async (
   text: string,
   keybind: string | null,
+  excludeFromHistory: boolean = DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
 ): Promise<void> => {
-  const sanitized = sanitizeIndentation(text);
-
-  const outcome = await invoke<PasteOutcome>("paste", {
-    text: sanitized,
-    keybind,
-  });
-
-  if (outcome === "copied_to_clipboard") {
-    getLogger().info(
-      "Focused element was not editable, transcription copied to clipboard",
-    );
-    sendPillFlashMessage(
-      getIntl().formatMessage({
-        defaultMessage: "Transcript copied to clipboard",
-      }),
-    );
-  }
+  const sanitized = sanitizeIndentation(normalizeNewlines(text));
+  await safePasteText(sanitized, keybind, excludeFromHistory);
 };
 
 export const insertLocalTranscriptOutputViaTyping = async (
   text: string,
   delayMs: number,
+  newlineMode: TypingNewlineMode = DEFAULT_TYPING_NEWLINE_MODE,
 ): Promise<void> => {
-  const sanitized = sanitizeIndentation(text);
+  const sanitized = sanitizeIndentation(normalizeNewlines(text));
 
   const handleCancel = () => {
     void invoke("cancel_typing");
@@ -107,10 +227,7 @@ export const insertLocalTranscriptOutputViaTyping = async (
   window.addEventListener("keydown", keydownHandler);
 
   try {
-    await invoke("simulate_type", {
-      text: sanitized,
-      delayMs,
-    });
+    await simulateType(sanitized, delayMs, newlineMode);
   } finally {
     window.removeEventListener("blur", handleCancel);
     window.removeEventListener("keydown", keydownHandler);
