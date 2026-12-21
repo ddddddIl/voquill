@@ -1,12 +1,10 @@
 import {
   AgentMode,
   DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
-  DEFAULT_INSERTION_METHOD,
   DictationPillVisibility,
-  InsertionMethod,
-  isInsertionMethod,
   isTypingNewlineMode,
   Nullable,
+  normalizeInsertionMethod,
   PostProcessingMode,
   TranscriptionMode,
   TypingNewlineMode,
@@ -62,15 +60,6 @@ type LocalUserPreferences = {
   typingNewlineMode: Nullable<string>;
   clipboardExcludeHistory: boolean;
   typingSpeedMs: Nullable<number>;
-};
-
-const normalizeInsertionMethod = (
-  value: Nullable<string>,
-): Nullable<InsertionMethod> => {
-  if (value === "paste") {
-    return DEFAULT_INSERTION_METHOD;
-  }
-  return isInsertionMethod(value) ? value : null;
 };
 
 const normalizeTypingNewlineMode = (

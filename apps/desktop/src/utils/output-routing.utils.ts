@@ -56,6 +56,31 @@ const simulateType = (
 ): Promise<void> =>
   runOutputCommand("simulate_type", { text, delayMs, newlineMode });
 
+const simulateTypeWithCancel = async (
+  text: string,
+  delayMs: number,
+  newlineMode: TypingNewlineMode,
+): Promise<void> => {
+  const handleCancel = () => {
+    void invoke("cancel_typing");
+  };
+
+  window.addEventListener("blur", handleCancel, { once: true });
+  const keydownHandler = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      handleCancel();
+    }
+  };
+  window.addEventListener("keydown", keydownHandler);
+
+  try {
+    await simulateType(text, delayMs, newlineMode);
+  } finally {
+    window.removeEventListener("blur", handleCancel);
+    window.removeEventListener("keydown", keydownHandler);
+  }
+};
+
 const copyToClipboard = (
   text: string,
   excludeFromHistory: boolean,
@@ -74,8 +99,7 @@ const insertLocalTranscriptOutput = async (
   text: string,
   options: LocalInsertionOptions,
 ): Promise<void> => {
-  const normalized = normalizeNewlines(text);
-  const sanitized = sanitizeIndentation(normalized);
+  const sanitized = sanitizeIndentation(normalizeNewlines(text));
 
   switch (options.insertionMethod) {
     case "safe_paste":
@@ -96,7 +120,7 @@ const insertLocalTranscriptOutput = async (
       await insertViaAccessibility(sanitized);
       return;
     case "type":
-      await simulateType(
+      await simulateTypeWithCancel(
         sanitized,
         options.typingSpeedMs,
         options.typingNewlineMode,
@@ -104,8 +128,8 @@ const insertLocalTranscriptOutput = async (
       return;
     case "hybrid": {
       const shouldPaste =
-        normalized.includes("\n") ||
-        normalized.length > HYBRID_PASTE_LENGTH_THRESHOLD;
+        sanitized.includes("\n") ||
+        sanitized.length > HYBRID_PASTE_LENGTH_THRESHOLD;
       if (shouldPaste) {
         await safePasteText(
           sanitized,
@@ -113,7 +137,7 @@ const insertLocalTranscriptOutput = async (
           options.excludeFromHistory,
         );
       } else {
-        await simulateType(
+        await simulateTypeWithCancel(
           sanitized,
           options.typingSpeedMs,
           options.typingNewlineMode,
@@ -213,23 +237,5 @@ export const insertLocalTranscriptOutputViaTyping = async (
   newlineMode: TypingNewlineMode = DEFAULT_TYPING_NEWLINE_MODE,
 ): Promise<void> => {
   const sanitized = sanitizeIndentation(normalizeNewlines(text));
-
-  const handleCancel = () => {
-    void invoke("cancel_typing");
-  };
-
-  window.addEventListener("blur", handleCancel, { once: true });
-  const keydownHandler = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      handleCancel();
-    }
-  };
-  window.addEventListener("keydown", keydownHandler);
-
-  try {
-    await simulateType(sanitized, delayMs, newlineMode);
-  } finally {
-    window.removeEventListener("blur", handleCancel);
-    window.removeEventListener("keydown", keydownHandler);
-  }
+  await simulateTypeWithCancel(sanitized, delayMs, newlineMode);
 };

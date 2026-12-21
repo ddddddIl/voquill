@@ -1,6 +1,16 @@
-import { AppTarget, InsertionMethod, TypingNewlineMode } from "@voquill/types";
+import {
+  AppTarget,
+  InsertionMethod,
+  normalizeInsertionMethod,
+  TypingNewlineMode,
+} from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
 import { BaseRepo } from "./base.repo";
+
+const normalizeAppTarget = (target: AppTarget): AppTarget => ({
+  ...target,
+  insertionMethod: normalizeInsertionMethod(target.insertionMethod),
+});
 
 export type AppTargetUpsertParams = {
   id: string;
@@ -21,22 +31,24 @@ export abstract class BaseAppTargetRepo extends BaseRepo {
 
 export class LocalAppTargetRepo extends BaseAppTargetRepo {
   async listAppTargets(): Promise<AppTarget[]> {
-    return invoke<AppTarget[]>("app_target_list");
+    const targets = await invoke<AppTarget[]>("app_target_list");
+    return targets.map(normalizeAppTarget);
   }
 
   async upsertAppTarget(params: AppTargetUpsertParams): Promise<AppTarget> {
-    return invoke<AppTarget>("app_target_upsert", {
+    const target = await invoke<AppTarget>("app_target_upsert", {
       args: {
         id: params.id,
         name: params.name,
         toneId: params.toneId,
         iconPath: params.iconPath,
         pasteKeybind: params.pasteKeybind,
-        insertionMethod: params.insertionMethod,
+        insertionMethod: normalizeInsertionMethod(params.insertionMethod),
         typingNewlineMode: params.typingNewlineMode,
         clipboardExcludeHistory: params.clipboardExcludeHistory,
         typingSpeedMs: params.typingSpeedMs,
       },
     });
+    return normalizeAppTarget(target);
   }
 }
