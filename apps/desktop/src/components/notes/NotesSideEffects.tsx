@@ -121,8 +121,10 @@ export const NotesSideEffects = () => {
 
   const activeNoteId = useAppStore(getActiveNoteId);
   const isOnboarded = useAppStore(getIsOnboarded);
-  const elapsedMs = useAppStore((state) =>
-    activeNoteId ? getNoteElapsedMs(state, activeNoteId) : null,
+  const elapsed = useAppStore((state) =>
+    activeNoteId
+      ? formatNoteDuration(getNoteElapsedMs(state, activeNoteId))
+      : null,
   );
   const isCapturing = useAppStore((state) =>
     activeNoteId ? getIsNoteCapturing(state, activeNoteId) : false,
@@ -142,21 +144,20 @@ export const NotesSideEffects = () => {
         stopLabel: null,
       };
     }
-    const elapsed = formatNoteDuration(elapsedMs ?? 0);
     return {
       startLabel: null,
       statusLabel: isCapturing
         ? intl.formatMessage(
             { defaultMessage: "Meeting in progress — {elapsed}" },
-            { elapsed },
+            { elapsed: elapsed ?? "" },
           )
         : intl.formatMessage(
             { defaultMessage: "Meeting paused — {elapsed}" },
-            { elapsed },
+            { elapsed: elapsed ?? "" },
           ),
       stopLabel: intl.formatMessage({ defaultMessage: "Stop Meeting" }),
     };
-  }, [activeNoteId, isOnboarded, elapsedMs, isCapturing, intl]);
+  }, [activeNoteId, isOnboarded, elapsed, isCapturing, intl]);
 
   useEffect(() => {
     invoke("set_tray_meeting_menu", { menu: trayMenu }).catch((error) => {
