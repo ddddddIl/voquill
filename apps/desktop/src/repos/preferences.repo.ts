@@ -13,6 +13,10 @@ import {
   DEFAULT_DICTATION_LIMIT_MINUTES,
   normalizeDictationLimitMinutes,
 } from "../utils/dictation-limit.utils";
+import {
+  DEFAULT_HISTORY_RETENTION_LIMIT,
+  normalizeHistoryRetentionLimit,
+} from "../utils/history-retention.utils";
 import { assertInsertionMethodSupported } from "../utils/input-capabilities.utils";
 import { PRIMARY_LANGUAGE_SENTINEL } from "../utils/language.utils";
 import { normalizeTypingNewlineMode } from "../utils/output-policy.utils";
@@ -46,6 +50,7 @@ type LocalUserPreferences = {
   incognitoModeEnabled: boolean;
   incognitoModeIncludeInStats: boolean;
   dictationLimitMinutes?: Nullable<number>;
+  historyRetentionLimit?: Nullable<number>;
   dictationPillVisibility: DictationPillVisibility;
   realtimeOutputEnabled: boolean;
   remoteOutputEnabled: boolean;
@@ -106,6 +111,9 @@ export const fromLocalPreferences = (
   dictationLimitMinutes: normalizeDictationLimitMinutes(
     preferences.dictationLimitMinutes,
   ),
+  historyRetentionLimit: normalizeHistoryRetentionLimit(
+    preferences.historyRetentionLimit,
+  ),
   dictationPillVisibility: getEffectivePillVisibility(
     preferences.dictationPillVisibility,
   ),
@@ -155,6 +163,9 @@ export const toLocalPreferences = (
   incognitoModeIncludeInStats: preferences.incognitoModeIncludeInStats ?? false,
   dictationLimitMinutes: normalizeDictationLimitMinutes(
     preferences.dictationLimitMinutes ?? DEFAULT_DICTATION_LIMIT_MINUTES,
+  ),
+  historyRetentionLimit: normalizeHistoryRetentionLimit(
+    preferences.historyRetentionLimit ?? DEFAULT_HISTORY_RETENTION_LIMIT,
   ),
   dictationPillVisibility: getEffectivePillVisibility(
     preferences.dictationPillVisibility,
