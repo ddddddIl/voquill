@@ -2,17 +2,75 @@ import { Transcription } from "@voquill/types";
 import { countWords, getRec } from "@voquill/utilities";
 import { getIntl } from "../i18n/intl";
 import { getTranscriptionRepo } from "../repos";
+import type { AppState } from "../state/app.state";
 import { getAppState, produceAppState } from "../store";
 import {
   applyReplacements,
   applySymbolConversions,
 } from "../utils/string.utils";
+import { getMyUserPreferences } from "../utils/user.utils";
 import {
   FAILED_TRANSCRIPT_PLACEHOLDER,
   postProcessTranscript,
   transcribeAudio,
 } from "./transcribe.actions";
 import { addWordsToCurrentUser } from "./user.actions";
+
+const DEFAULT_HISTORY_RETENTION_LIMIT = 20;
+const MIN_HISTORY_RETENTION_LIMIT = 1;
+const MAX_HISTORY_RETENTION_LIMIT = 1000;
+
+const normalizeHistoryRetentionLimit = (value: unknown): number => {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_HISTORY_RETENTION_LIMIT;
+  }
+  const truncated = Math.trunc(value);
+  return Math.min(
+    MAX_HISTORY_RETENTION_LIMIT,
+    Math.max(MIN_HISTORY_RETENTION_LIMIT, truncated),
+  );
+};
+
+export const getCurrentHistoryRetentionLimit = (
+  state: AppState = getAppState(),
+): number => {
+  const prefs = getMyUserPreferences(state) as
+    | { historyRetentionLimit?: unknown }
+    | null
+    | undefined;
+  return normalizeHistoryRetentionLimit(prefs?.historyRetentionLimit);
+};
+
+export const pruneTranscriptions = async (
+  maxCount?: number,
+): Promise<string[]> => {
+  try {
+    const limit =
+      maxCount === undefined
+        ? getCurrentHistoryRetentionLimit()
+        : normalizeHistoryRetentionLimit(maxCount);
+    const deletedIds = await getTranscriptionRepo().pruneTranscriptions(limit);
+    if (deletedIds.length === 0) {
+      return [];
+    }
+
+    const deletedIdSet = new Set(deletedIds);
+    produceAppState((draft) => {
+      for (const deletedId of deletedIds) {
+        delete draft.transcriptionById[deletedId];
+      }
+      draft.transcriptions.transcriptionIds =
+        draft.transcriptions.transcriptionIds.filter(
+          (id) => !deletedIdSet.has(id),
+        );
+    });
+
+    return deletedIds;
+  } catch (error) {
+    console.error("Failed to prune transcriptions", error);
+    return [];
+  }
+};
 
 export const openTranscriptionDetailsDialog = (transcriptionId: string) => {
   produceAppState((draft) => {
