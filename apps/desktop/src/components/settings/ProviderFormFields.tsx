@@ -1,5 +1,5 @@
 import { Box, Switch, TextField, Typography } from "@mui/material";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import type { ProviderFormConfig } from "./api-key-provider-config";
 
 type ProviderFormFieldsProps = {
@@ -21,6 +21,7 @@ export const ProviderFormFields = ({
   onIncludeV1PathChange,
   isEditing,
 }: ProviderFormFieldsProps) => {
+  const intl = useIntl();
   return (
     <>
       {config.fields.map((field) => (
@@ -31,8 +32,14 @@ export const ProviderFormFields = ({
           onChange={(e) => onChange(field.key, e.target.value)}
           placeholder={
             isEditing && field.type === "password"
-              ? "Leave blank to keep current key"
-              : field.placeholder
+              ? intl.formatMessage({
+                  defaultMessage: "Leave blank to keep current key",
+                })
+              : typeof field.placeholder === "string"
+                ? field.placeholder
+                : field.placeholder
+                  ? intl.formatMessage(field.placeholder)
+                  : undefined
           }
           size="small"
           fullWidth

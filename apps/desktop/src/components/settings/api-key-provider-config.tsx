@@ -22,7 +22,8 @@ import {
   xaiTestIntegration,
 } from "@voquill/voice-ai";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, type MessageDescriptor } from "react-intl";
+import { getIntl } from "../../i18n/intl";
 import type { SettingsApiKey } from "../../state/settings.state";
 import {
   OLLAMA_DEFAULT_URL,
@@ -35,7 +36,7 @@ import type { ApiKeyListContext } from "./ApiKeyList";
 export type ProviderFieldDescriptor = {
   key: string;
   label: ReactNode;
-  placeholder: string;
+  placeholder: string | MessageDescriptor;
   helperText?: ReactNode;
   type?: "password" | "text";
   required: boolean;
@@ -55,7 +56,7 @@ export type ProviderFormConfig = {
 const API_KEY_FIELD: ProviderFieldDescriptor = {
   key: "apiKey",
   label: <FormattedMessage defaultMessage="API key" />,
-  placeholder: "Paste your API key",
+  placeholder: { defaultMessage: "Paste your API key" },
   type: "password",
   required: true,
 };
@@ -63,7 +64,7 @@ const API_KEY_FIELD: ProviderFieldDescriptor = {
 const OPTIONAL_API_KEY_FIELD: ProviderFieldDescriptor = {
   ...API_KEY_FIELD,
   label: <FormattedMessage defaultMessage="API key (optional)" />,
-  placeholder: "Leave empty if not required",
+  placeholder: { defaultMessage: "Leave empty if not required" },
   helperText: (
     <FormattedMessage defaultMessage="Only needed if your instance requires authentication" />
   ),
@@ -72,7 +73,11 @@ const OPTIONAL_API_KEY_FIELD: ProviderFieldDescriptor = {
 
 function requireApiKey(apiKey: SettingsApiKey): string {
   if (!apiKey.keyFull) {
-    throw new Error("The stored API key value is unavailable.");
+    throw new Error(
+      getIntl().formatMessage({
+        defaultMessage: "The stored API key value is unavailable.",
+      }),
+    );
   }
   return apiKey.keyFull;
 }
@@ -238,13 +243,17 @@ const AZURE_OPENAI_CONFIG: ProviderFormConfig = {
     },
     {
       ...API_KEY_FIELD,
-      placeholder: "Paste your Azure OpenAI API key",
+      placeholder: { defaultMessage: "Paste your Azure OpenAI API key" },
     },
   ],
   testIntegration: (apiKey) => {
     const key = requireApiKey(apiKey);
     if (!apiKey.baseUrl) {
-      throw new Error("Azure OpenAI endpoint is required.");
+      throw new Error(
+        getIntl().formatMessage({
+          defaultMessage: "Azure OpenAI endpoint is required.",
+        }),
+      );
     }
     return azureOpenAITestIntegration({
       apiKey: key,
@@ -259,7 +268,7 @@ const AZURE_STT_CONFIG: ProviderFormConfig = {
     {
       key: "azureRegion",
       label: <FormattedMessage defaultMessage="Azure Region" />,
-      placeholder: "e.g., eastus, westus, northeurope",
+      placeholder: { defaultMessage: "e.g., eastus, westus, northeurope" },
       helperText: (
         <FormattedMessage defaultMessage="Azure service region for Speech-to-Text" />
       ),
@@ -268,13 +277,17 @@ const AZURE_STT_CONFIG: ProviderFormConfig = {
     {
       ...API_KEY_FIELD,
       label: <FormattedMessage defaultMessage="Subscription Key" />,
-      placeholder: "Paste your Azure subscription key",
+      placeholder: { defaultMessage: "Paste your Azure subscription key" },
     },
   ],
   testIntegration: (apiKey) => {
     const key = requireApiKey(apiKey);
     if (!apiKey.azureRegion) {
-      throw new Error("Azure region is required.");
+      throw new Error(
+        getIntl().formatMessage({
+          defaultMessage: "Azure region is required.",
+        }),
+      );
     }
     return azureTestIntegration({
       subscriptionKey: key,

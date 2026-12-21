@@ -12,12 +12,13 @@ import {
 } from "@mui/material";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { showSnackbar } from "../../actions/app.actions";
 import { getAuthRepo } from "../../repos";
 import { produceAppState, useAppStore } from "../../store";
 
 export const DeleteAccountDialog = () => {
+  const intl = useIntl();
   const open = useAppStore((state) => state.settings.deleteAccountDialog);
   const userEmail = useAppStore((state) => state.auth?.email);
   const [confirmationEmail, setConfirmationEmail] = useState("");
@@ -41,14 +42,20 @@ export const DeleteAccountDialog = () => {
       await releaseNotesForLocalDataClear();
       await invoke("clear_local_data");
       setConfirmationEmail("");
-      showSnackbar("You account has been deleted", { duration: 15000 });
+      showSnackbar(
+        intl.formatMessage({ defaultMessage: "Your account has been deleted" }),
+        { duration: 15000 },
+      );
       produceAppState((state) => {
         state.settings.deleteAccountDialog = false;
       });
       await getAuthRepo().signOut();
     } catch {
       showSnackbar(
-        "An error occurred while attempting to delete your account. Please try again later.",
+        intl.formatMessage({
+          defaultMessage:
+            "An error occurred while attempting to delete your account. Please try again later.",
+        }),
       );
     }
   };
