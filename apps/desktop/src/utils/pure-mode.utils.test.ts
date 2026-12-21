@@ -1,3 +1,4 @@
+import { FULL_CONFIG } from "@voquill/types";
 import { afterEach, describe, expect, it } from "vitest";
 import { INITIAL_APP_STATE, type AppState } from "../state/app.state";
 import { INITIAL_LOCAL_STATE } from "../state/local.state";
@@ -40,6 +41,13 @@ describe("getIsPureMode", () => {
     expect(getIsPureMode(INITIAL_APP_STATE)).toBe(false);
   });
 
+  it("treats legacy persisted state without the field as disabled", () => {
+    const legacyLocal = { ...INITIAL_LOCAL_STATE };
+    delete legacyLocal.pureModeEnabled;
+
+    expect(getIsPureMode({ local: legacyLocal })).toBe(false);
+  });
+
   it("returns true when pure mode is enabled", () => {
     expect(
       getIsPureMode({
@@ -67,13 +75,18 @@ describe("getIsPureModeActive", () => {
 });
 
 describe("hasCloudModeSelected", () => {
-  it("returns false when all modes are local or disabled", () => {
-    const state = createCloudState();
-    state.settings.aiTranscription.mode = "local";
-    state.settings.aiPostProcessing.mode = "none";
-    state.settings.agentMode.mode = "none";
+  it("returns false when transcription, post-processing, and assistant modes are local, custom, or off", () => {
+    const localState = createCloudState();
+    localState.settings.aiTranscription.mode = "local";
+    localState.settings.aiPostProcessing.mode = "none";
+    localState.settings.agentMode.mode = "none";
+    expect(hasCloudModeSelected(localState)).toBe(false);
 
-    expect(hasCloudModeSelected(state)).toBe(false);
+    const customState = createCloudState();
+    customState.settings.aiTranscription.mode = "local";
+    customState.settings.aiPostProcessing.mode = "api";
+    customState.settings.agentMode.mode = "none";
+    expect(hasCloudModeSelected(customState)).toBe(false);
   });
 
   it("detects cloud transcription, post-processing, and assistant modes", () => {
@@ -94,6 +107,25 @@ describe("hasCloudModeSelected", () => {
     agentState.settings.aiPostProcessing.mode = "none";
     agentState.settings.agentMode.mode = "cloud";
     expect(hasCloudModeSelected(agentState)).toBe(true);
+  });
+
+  it("still detects cloud when the quota is exceeded or cloud access is constrained", () => {
+    const state = createCloudState();
+    state.settings.aiTranscription.mode = "cloud";
+    state.settings.aiPostProcessing.mode = "none";
+    state.settings.agentMode.mode = "none";
+    state.config = FULL_CONFIG;
+    state.memberById["user-1"].wordsToday = FULL_CONFIG.freeWordsPerDay;
+    state.memberById["user-1"].wordsThisMonth = FULL_CONFIG.freeWordsPerMonth;
+    state.memberById["user-1"].tokensToday = FULL_CONFIG.freeTokensPerDay;
+    state.memberById["user-1"].tokensThisMonth = FULL_CONFIG.freeTokensPerMonth;
+    expect(hasCloudModeSelected(state)).toBe(true);
+
+    const communityState = structuredClone(INITIAL_APP_STATE);
+    communityState.settings.aiTranscription.mode = "cloud";
+    communityState.settings.aiPostProcessing.mode = "none";
+    communityState.settings.agentMode.mode = "none";
+    expect(hasCloudModeSelected(communityState)).toBe(true);
   });
 
   it("treats an unset mode as cloud only when cloud access exists", () => {

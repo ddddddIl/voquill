@@ -190,9 +190,6 @@ export const MoreSettingsDialog = () => {
 
   const handleTogglePureMode = (event: ChangeEvent<HTMLInputElement>) => {
     const enabled = event.target.checked;
-    produceAppState((draft) => {
-      draft.local.pureModeEnabled = enabled;
-    });
     if (enabled && hasCloudModeSelected(getAppState())) {
       showSnackbar(
         intl.formatMessage({
@@ -200,7 +197,11 @@ export const MoreSettingsDialog = () => {
             "You're still using Voquill Cloud. Switch transcription, post-processing, and assistant mode to local or a custom API first.",
         }),
       );
+      return;
     }
+    produceAppState((draft) => {
+      draft.local.pureModeEnabled = enabled;
+    });
   };
 
   const handleToggleIncognitoIncludeInStats = (
@@ -420,7 +421,7 @@ export const MoreSettingsDialog = () => {
             }
           />
 
-          {isCloudUser && (
+          {isCloudUser && !pureModeEnabled && (
             <SettingSection
               title={<FormattedMessage defaultMessage="Accurate dictation" />}
               description={

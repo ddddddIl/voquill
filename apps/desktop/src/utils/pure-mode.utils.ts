@@ -1,6 +1,10 @@
 import type { AppState } from "../state/app.state";
 import { getAppState } from "../store";
-import { getUsingCloudPrefs } from "./user.utils";
+import {
+  getEffectiveAgentMode,
+  getEffectivePostProcessingMode,
+  getEffectiveTranscriptionMode,
+} from "./user.utils";
 
 export const getIsPureMode = (state: Pick<AppState, "local">): boolean => {
   return Boolean(state.local.pureModeEnabled);
@@ -11,5 +15,9 @@ export const getIsPureModeActive = (): boolean => {
 };
 
 export const hasCloudModeSelected = (state: AppState): boolean => {
-  return getUsingCloudPrefs(state);
+  return (
+    getEffectiveTranscriptionMode(state) === "cloud" ||
+    getEffectivePostProcessingMode(state) === "cloud" ||
+    getEffectiveAgentMode(state) === "cloud"
+  );
 };
