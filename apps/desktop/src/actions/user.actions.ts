@@ -827,15 +827,18 @@ export const setDictationLimitMinutes = async (
 export const setHistoryRetentionLimit = async (
   limit: number,
 ): Promise<void> => {
+  const normalized = normalizeHistoryRetentionLimit(limit);
   await updateUserPreferences(
     (preferences) => {
-      preferences.historyRetentionLimit = normalizeHistoryRetentionLimit(limit);
+      preferences.historyRetentionLimit = normalized;
     },
     getIntl().formatMessage({
       defaultMessage:
         "Failed to save history retention preference. Please try again.",
     }),
   );
+  const { pruneTranscriptions } = await import("./transcriptions.actions");
+  await pruneTranscriptions(normalized);
 };
 
 export const setRealtimeOutputEnabled = async (
