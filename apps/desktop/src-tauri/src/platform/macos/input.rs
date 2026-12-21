@@ -45,14 +45,6 @@ fn event_source() -> Result<CGEventSource, String> {
         .map_err(|_| "failed to create event source".to_string())
 }
 
-pub(crate) fn type_text_into_focused_field(
-    text: &str,
-    delay_ms: u64,
-    cancel_flag: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
-    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
-}
-
 pub(crate) fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
@@ -179,6 +171,10 @@ pub(crate) fn simulate_cmd_c() -> Result<(), String> {
 
 pub(crate) fn simulate_cmd_v() -> Result<(), String> {
     simulate_keypress(KEY_V, CGEventFlags::CGEventFlagCommand)
+}
+
+pub(crate) fn send_paste_keys(_keybind: Option<&str>) -> Result<(), String> {
+    simulate_cmd_v()
 }
 
 pub(crate) fn simulate_cmd_a() -> Result<(), String> {

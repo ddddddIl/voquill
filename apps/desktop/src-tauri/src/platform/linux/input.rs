@@ -27,14 +27,6 @@ pub(crate) fn normalize_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-pub(crate) fn type_text_into_focused_field(
-    text: &str,
-    delay_ms: u64,
-    cancel_flag: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
-    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
-}
-
 pub(crate) fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
@@ -84,6 +76,15 @@ pub(crate) fn paste_text_into_focused_field(
         super::wl::input::paste_text(target, keybind, skip_clipboard_restore)
     } else {
         super::x11::input::paste_text(target, keybind, skip_clipboard_restore)
+    }
+}
+
+pub(crate) fn send_paste_keys(keybind: Option<&str>) -> Result<(), String> {
+    let style = crate::platform::paste_keybind::parse_paste_keystroke(keybind);
+    if super::detect::is_wayland() {
+        super::wl::input::simulate_paste_keystroke(style)
+    } else {
+        super::x11::input::simulate_paste_keystroke(style)
     }
 }
 

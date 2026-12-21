@@ -10,19 +10,6 @@ use std::{thread, time::Duration};
 static CLIPBOARD_HOLD: Mutex<Option<(u64, arboard::Clipboard)>> = Mutex::new(None);
 static PASTE_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub fn type_text_into_focused_field(
-    text: &str,
-    delay_ms: u64,
-    cancel_flag: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
-    type_text_into_focused_field_with_newline(
-        text,
-        delay_ms,
-        cancel_flag,
-        TypingNewlineMode::Enter,
-    )
-}
-
 pub fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
@@ -125,7 +112,7 @@ fn xdotool_key(combo: &str) -> Result<(), String> {
     }
 }
 
-fn simulate_paste_keystroke(style: PasteKeystroke) -> Result<(), String> {
+pub(crate) fn simulate_paste_keystroke(style: PasteKeystroke) -> Result<(), String> {
     if xdotool_available() {
         let combo = match style {
             PasteKeystroke::CtrlV => "ctrl+v",

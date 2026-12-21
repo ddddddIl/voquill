@@ -133,14 +133,6 @@ pub(crate) fn select_all_keystroke() {
     send_key_up(VK_CONTROL);
 }
 
-pub(crate) fn type_text_into_focused_field(
-    text: &str,
-    delay_ms: u64,
-    cancel_flag: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
-    type_text_into_focused_field_with_newline(text, delay_ms, cancel_flag, "enter")
-}
-
 pub(crate) fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
@@ -516,8 +508,11 @@ fn send_right_click() {
     }
 }
 
-fn send_paste_keys(keybind: Option<&str>) {
+pub(crate) fn send_paste_keys(keybind: Option<&str>) -> Result<(), String> {
     use crate::platform::paste_keybind::{parse_paste_keystroke, PasteKeystroke};
+
+    release_modifier_keys();
+    thread::sleep(Duration::from_millis(30));
 
     let is_console = is_console_window();
     match parse_paste_keystroke(keybind) {
@@ -549,6 +544,8 @@ fn send_paste_keys(keybind: Option<&str>) {
             send_key_up(VK_SHIFT);
         }
     }
+
+    Ok(())
 }
 
 fn paste_via_clipboard(
@@ -583,10 +580,7 @@ fn paste_via_clipboard(
         }
     }
 
-    release_modifier_keys();
-    thread::sleep(Duration::from_millis(30));
-
-    send_paste_keys(keybind);
+    send_paste_keys(keybind)?;
 
     if !skip_clipboard_restore {
         let pasted = text.to_string();
