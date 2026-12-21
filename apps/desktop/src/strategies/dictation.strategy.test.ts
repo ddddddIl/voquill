@@ -129,7 +129,7 @@ describe("DictationStrategy.handleTranscript", () => {
     expect(result.transcript).toBe("hello there world");
   });
 
-  it("copies a recovered transcript to the clipboard instead of re-pasting over live segments", async () => {
+  it("does not auto-copy a recovered transcript instead of re-pasting over live segments", async () => {
     mocks.realtimeOutputEnabled = true;
     const strategy = new DictationStrategy();
     strategy.handleInterimSegment("hello there");
@@ -140,11 +140,17 @@ describe("DictationStrategy.handleTranscript", () => {
 
     expect(routedTexts()).toEqual(["hello there "]);
     expect(mocks.postProcessTranscript).not.toHaveBeenCalled();
-    expect(mocks.invoke).toHaveBeenCalledTimes(1);
-    expect(mocks.invoke).toHaveBeenCalledWith("copy_to_clipboard", {
-      text: "hello there world",
-    });
+    expect(mocks.invoke).not.toHaveBeenCalledWith(
+      "copy_to_clipboard",
+      expect.anything(),
+    );
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledWith({
+      message:
+        "Connection dropped mid-dictation. The recovered transcript was not inserted automatically.",
+      toastType: "info",
+      duration: 6_000,
+    });
     expect(result.transcript).toBe("hello there world");
   });
 
@@ -212,5 +218,6 @@ describe("DictationStrategy.handleTranscript", () => {
       "copy_to_clipboard",
       expect.anything(),
     );
+    expect(mocks.showToast).not.toHaveBeenCalled();
   });
 });

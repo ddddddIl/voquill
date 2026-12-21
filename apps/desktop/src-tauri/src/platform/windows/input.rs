@@ -54,6 +54,7 @@ pub(crate) fn paste_text_into_focused_field(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
     if text.trim().is_empty() {
         return Ok(());
@@ -66,7 +67,12 @@ pub(crate) fn paste_text_into_focused_field(
         target.chars().count()
     );
 
-    paste_via_clipboard(target, keybind, skip_clipboard_restore)
+    paste_via_clipboard(
+        target,
+        keybind,
+        skip_clipboard_restore,
+        exclude_from_history,
+    )
 }
 
 fn is_console_window() -> bool {
@@ -552,13 +558,16 @@ fn paste_via_clipboard(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
     let mut clipboard =
         arboard::Clipboard::new().map_err(|err| format!("clipboard unavailable: {err}"))?;
     let previous = crate::platform::SavedClipboard::save(&mut clipboard);
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|err| format!("failed to store clipboard text: {err}"))?;
+    crate::platform::set_clipboard_text_with_options(
+        &mut clipboard,
+        text.to_string(),
+        exclude_from_history,
+    )?;
 
     // Windows' clipboard-change broadcast reaches other processes via the
     // message pump, not synchronously. If we fire Ctrl+V before the target

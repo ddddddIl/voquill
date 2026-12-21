@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ToolInfo } from "@voquill/types";
 import { BaseTool } from "./base.tool";
+import { getAppState } from "../store";
+import { resolveClipboardExcludeHistory } from "../utils/output-routing.utils";
 import {
   getToolAlwaysAllow,
   setToolAlwaysAllow,
@@ -14,7 +16,11 @@ export class PasteTool extends BaseTool {
   async execute(
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    await invoke("paste", { text: params.text, keybind: null });
+    await invoke("paste", {
+      text: params.text,
+      keybind: null,
+      excludeFromHistory: resolveClipboardExcludeHistory(getAppState()),
+    });
     return {};
   }
 

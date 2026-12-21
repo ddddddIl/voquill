@@ -119,6 +119,7 @@ pub(crate) fn paste_text_into_focused_field(
     text: &str,
     _keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
     if text.trim().is_empty() {
         return Ok(());
@@ -128,12 +129,16 @@ pub(crate) fn paste_text_into_focused_field(
         Ok(()) => Ok(()),
         Err(err) => {
             log::warn!("Accessibility insert failed ({err}), falling back to clipboard paste");
-            paste_via_clipboard(text, skip_clipboard_restore)
+            paste_via_clipboard(text, skip_clipboard_restore, exclude_from_history)
         }
     }
 }
 
-fn paste_via_clipboard(text: &str, skip_clipboard_restore: bool) -> Result<(), String> {
+fn paste_via_clipboard(
+    text: &str,
+    skip_clipboard_restore: bool,
+    exclude_from_history: bool,
+) -> Result<(), String> {
     let trimmed_text = text.trim_end_matches(' ');
     let trailing_spaces = text.len() - trimmed_text.len();
 
@@ -141,9 +146,11 @@ fn paste_via_clipboard(text: &str, skip_clipboard_restore: bool) -> Result<(), S
         let mut clipboard =
             arboard::Clipboard::new().map_err(|err| format!("clipboard unavailable: {err}"))?;
         let previous = crate::platform::SavedClipboard::save(&mut clipboard);
-        clipboard
-            .set_text(trimmed_text.to_string())
-            .map_err(|err| format!("failed to store clipboard text: {err}"))?;
+        crate::platform::set_clipboard_text_with_options(
+            &mut clipboard,
+            trimmed_text.to_string(),
+            exclude_from_history,
+        )?;
 
         thread::sleep(Duration::from_millis(50));
         simulate_cmd_v()?;

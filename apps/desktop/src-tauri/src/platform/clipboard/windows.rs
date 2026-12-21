@@ -83,6 +83,7 @@ struct SavedClipboardFormat {
 pub struct WindowsClipboardSnapshot {
     sequence_number: u32,
     formats: Vec<SavedClipboardFormat>,
+    exclude_from_history: bool,
 }
 
 impl WindowsClipboardSnapshot {
@@ -105,10 +106,17 @@ impl WindowsClipboardSnapshot {
 unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePasteError> {
     let marker_formats = exclusion_marker_format_ids();
     let mut formats = Vec::new();
+    let mut exclude_from_history = false;
     let mut format = EnumClipboardFormats(0);
     while format != 0 {
-        if should_snapshot_format(format) && !is_exclusion_marker_format(format, &marker_formats)
-        {
+        if is_exclusion_marker_format(format, &marker_formats) {
+            if format == marker_formats[0] {
+                exclude_from_history = match read_format_bytes(format) {
+                    Ok(data) => marker_excludes_history(&data),
+                    Err(_) => true,
+                };
+            }
+        } else if should_snapshot_format(format) {
             let data = read_format_bytes(format).map_err(SafePasteError::SnapshotFailed)?;
             formats.push(SavedClipboardFormat { format, data });
         }
@@ -118,7 +126,15 @@ unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePaste
     Ok(WindowsClipboardSnapshot {
         sequence_number,
         formats,
+        exclude_from_history,
     })
+}
+
+fn marker_excludes_history(data: &[u8]) -> bool {
+    if data.len() < 4 {
+        return true;
+    }
+    u32::from_ne_bytes([data[0], data[1], data[2], data[3]]) == 0
 }
 
 unsafe fn read_format_bytes(format: u32) -> Result<Vec<u8>, String> {
@@ -450,7 +466,6 @@ fn should_restore_snapshot(current_sequence: u32, expected_sequence: u32) -> boo
 struct OwnerState {
     text_wide: Vec<u16>,
     snapshot: Option<WindowsClipboardSnapshot>,
-    exclude_from_history: bool,
     expected_seq: u32,
     paste: PasteState,
     finished: bool,
@@ -644,7 +659,6 @@ fn run_owner_thread(
         *slot.borrow_mut() = Some(OwnerState {
             text_wide,
             snapshot: Some(snapshot),
-            exclude_from_history,
             expected_seq: written_seq,
             paste: PasteState::new(),
             finished: false,
@@ -762,7 +776,6 @@ fn initialize_delayed_clipboard(
         match unsafe {
             restore_snapshot_with_retry(
                 snapshot,
-                exclude_from_history,
                 &mut expected_sequence,
                 RESTORE_RETRY_ATTEMPTS,
             )
@@ -1043,32 +1056,26 @@ unsafe fn restore_if_owned(attempts: usize) -> RestoreOutcome {
     let taken = with_state_mut(|state| {
         state.restoring = true;
         let snapshot = state.snapshot.take()?;
-        Some((snapshot, state.exclude_from_history, state.expected_seq))
+        Some((snapshot, state.expected_seq))
     })
     .flatten();
-    let Some((snapshot, exclude_from_history, mut expected_sequence)) = taken else {
+    let Some((snapshot, mut expected_sequence)) = taken else {
         return RestoreOutcome::Restored;
     };
-    let outcome = restore_snapshot_with_retry(
-        &snapshot,
-        exclude_from_history,
-        &mut expected_sequence,
-        attempts,
-    );
+    let outcome = restore_snapshot_with_retry(&snapshot, &mut expected_sequence, attempts);
     with_state_mut(|state| state.expected_seq = expected_sequence);
     outcome
 }
 
 unsafe fn restore_snapshot_with_retry(
     snapshot: &WindowsClipboardSnapshot,
-    exclude_from_history: bool,
     expected_sequence: &mut u32,
     attempts: usize,
 ) -> RestoreOutcome {
     let total_attempts = attempts.max(1);
     let mut last_error = None;
     for attempt in 0..total_attempts {
-        match restore_snapshot_once(snapshot, exclude_from_history, *expected_sequence) {
+        match restore_snapshot_once(snapshot, *expected_sequence) {
             RestoreAttempt::Restored => return RestoreOutcome::Restored,
             RestoreAttempt::ClipboardModified => return RestoreOutcome::ClipboardModified,
             RestoreAttempt::Failed {
@@ -1093,7 +1100,6 @@ unsafe fn restore_snapshot_with_retry(
 
 unsafe fn restore_snapshot_once(
     snapshot: &WindowsClipboardSnapshot,
-    exclude_from_history: bool,
     expected_sequence: u32,
 ) -> RestoreAttempt {
     let _guard = match ClipboardOpenGuard::open_with_retry(None) {
@@ -1122,7 +1128,7 @@ unsafe fn restore_snapshot_once(
             };
         }
     }
-    if exclude_from_history {
+    if snapshot.exclude_from_history {
         if let Err(err) = write_exclusion_markers() {
             return RestoreAttempt::Failed {
                 error: SafePasteError::WriteFailed(err),
@@ -1339,6 +1345,29 @@ mod tests {
         assert!(is_exclusion_marker_format(0xC002, &markers));
         assert!(!is_exclusion_marker_format(0xC004, &markers));
         assert!(!is_exclusion_marker_format(0, &[0, 0, 0]));
+    }
+
+    #[test]
+    fn interprets_exclusion_marker_values() {
+        assert!(marker_excludes_history(&0u32.to_ne_bytes()));
+        assert!(!marker_excludes_history(&1u32.to_ne_bytes()));
+        assert!(marker_excludes_history(&[]));
+    }
+
+    #[test]
+    fn snapshot_carries_original_exclusion_state() {
+        let excluded = WindowsClipboardSnapshot {
+            sequence_number: 1,
+            formats: Vec::new(),
+            exclude_from_history: true,
+        };
+        let included = WindowsClipboardSnapshot {
+            sequence_number: 2,
+            formats: Vec::new(),
+            exclude_from_history: false,
+        };
+        assert!(excluded.exclude_from_history);
+        assert!(!included.exclude_from_history);
     }
 
     #[test]

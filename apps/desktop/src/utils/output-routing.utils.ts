@@ -4,6 +4,7 @@ import {
   DEFAULT_INSERTION_METHOD,
   DEFAULT_TYPING_NEWLINE_MODE,
   HYBRID_PASTE_LENGTH_THRESHOLD,
+  type AppTarget,
   type InsertionMethod,
   type RouteTranscriptOutputArgs,
   type RouteTranscriptOutputResult,
@@ -15,6 +16,18 @@ import { getMyUserPreferences } from "./user.utils";
 
 export const normalizeNewlines = (text: string): string =>
   text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+export const resolveClipboardExcludeHistory = (
+  state: ReturnType<typeof getAppState>,
+  currentApp: AppTarget | null = null,
+): boolean => {
+  const prefs = getMyUserPreferences(state);
+  return (
+    currentApp?.clipboardExcludeHistory ??
+    prefs?.clipboardExcludeHistory ??
+    DEFAULT_CLIPBOARD_EXCLUDE_HISTORY
+  );
+};
 
 const runOutputCommand = async (
   command: string,
@@ -196,10 +209,10 @@ export const routeTranscriptOutput = async (
     prefs?.typingNewlineMode ??
     DEFAULT_TYPING_NEWLINE_MODE;
 
-  const excludeFromHistory =
-    currentApp?.clipboardExcludeHistory ??
-    prefs?.clipboardExcludeHistory ??
-    DEFAULT_CLIPBOARD_EXCLUDE_HISTORY;
+  const excludeFromHistory = resolveClipboardExcludeHistory(
+    state,
+    currentApp,
+  );
 
   const typingSpeedMs = currentApp?.typingSpeedMs ?? prefs?.typingSpeedMs ?? 5;
 

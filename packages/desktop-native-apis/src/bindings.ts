@@ -248,9 +248,9 @@ async surfaceMainWindow() : Promise<Result<null, string>> {
 async setPillWindowSize(size: PillWindowSize) : Promise<void> {
     await TAURI_INVOKE("set_pill_window_size", { size });
 },
-async paste(text: string, keybind: string | null, skipClipboardRestore: boolean | null) : Promise<Result<PasteOutcome, string>> {
+async paste(text: string, keybind: string | null, skipClipboardRestore: boolean | null, excludeFromHistory: boolean | null) : Promise<Result<PasteOutcome, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("paste", { text, keybind, skipClipboardRestore }) };
+    return { status: "ok", data: await TAURI_INVOKE("paste", { text, keybind, skipClipboardRestore, excludeFromHistory }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
