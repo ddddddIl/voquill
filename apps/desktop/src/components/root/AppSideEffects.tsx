@@ -11,8 +11,8 @@ import {
 import { getRec, listify } from "@voquill/utilities";
 import dayjs from "dayjs";
 import { isEqual } from "lodash-es";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useIntl } from "react-intl";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { defineMessages, useIntl } from "react-intl";
 import { combineLatest, from, Observable, of } from "rxjs";
 import { showErrorSnackbar, showSnackbar } from "../../actions/app.actions";
 import { ensureRustSessionSync } from "../../actions/login.actions";
@@ -126,6 +126,15 @@ const TOKEN_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 // 60 seconds
 const ENTERPRISE_REFRESH_INTERVAL_MS = 1000 * 60;
+
+const trayMessages = defineMessages({
+  openDashboard: { defaultMessage: "Open Dashboard" },
+  copyLastTranscript: { defaultMessage: "Copy Latest Transcript" },
+  registerCurrentApp: { defaultMessage: "Register this app" },
+  language: { defaultMessage: "Language" },
+  installUpdate: { defaultMessage: "Install Update" },
+  quitVoquill: { defaultMessage: "Quit Voquill" },
+});
 
 export const AppSideEffects = () => {
   const intl = useIntl();
@@ -722,6 +731,25 @@ export const AppSideEffects = () => {
       items: JSON.parse(trayLanguageMenuKey),
     }).catch(console.error);
   }, [trayLanguageMenuKey]);
+
+  const trayLabels = useMemo(
+    () => ({
+      openDashboardLabel: intl.formatMessage(trayMessages.openDashboard),
+      copyLastTranscriptLabel: intl.formatMessage(
+        trayMessages.copyLastTranscript,
+      ),
+      registerCurrentAppLabel: intl.formatMessage(
+        trayMessages.registerCurrentApp,
+      ),
+      languageLabel: intl.formatMessage(trayMessages.language),
+      installUpdateLabel: intl.formatMessage(trayMessages.installUpdate),
+      quitLabel: intl.formatMessage(trayMessages.quitVoquill),
+    }),
+    [intl],
+  );
+  useEffect(() => {
+    invoke("set_tray_labels", { labels: trayLabels }).catch(console.error);
+  }, [trayLabels]);
 
   useTauriListen<string>("tray-set-dictation-language", (code) => {
     setActiveDictationLanguage(code).catch(console.error);

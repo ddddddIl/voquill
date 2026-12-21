@@ -1,6 +1,6 @@
 import { showSnackbar } from "../../actions/app.actions";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useIntl } from "react-intl";
 import {
   handleMeetingCaptureProgress,
@@ -119,10 +119,18 @@ export const NotesSideEffects = () => {
     }
   });
 
-  const trayMenu = useAppStore((state): TrayMeetingMenu => {
-    const activeNoteId = getActiveNoteId(state);
+  const activeNoteId = useAppStore(getActiveNoteId);
+  const isOnboarded = useAppStore(getIsOnboarded);
+  const elapsedMs = useAppStore((state) =>
+    activeNoteId ? getNoteElapsedMs(state, activeNoteId) : null,
+  );
+  const isCapturing = useAppStore((state) =>
+    activeNoteId ? getIsNoteCapturing(state, activeNoteId) : false,
+  );
+
+  const trayMenu = useMemo<TrayMeetingMenu>(() => {
     if (!activeNoteId) {
-      if (!getIsOnboarded(state)) {
+      if (!isOnboarded) {
         // Nothing to start before sign-in and onboarding.
         return { startLabel: null, statusLabel: null, stopLabel: null };
       }
@@ -134,8 +142,7 @@ export const NotesSideEffects = () => {
         stopLabel: null,
       };
     }
-    const elapsed = formatNoteDuration(getNoteElapsedMs(state, activeNoteId));
-    const isCapturing = getIsNoteCapturing(state, activeNoteId);
+    const elapsed = formatNoteDuration(elapsedMs ?? 0);
     return {
       startLabel: null,
       statusLabel: isCapturing
@@ -149,7 +156,7 @@ export const NotesSideEffects = () => {
           ),
       stopLabel: intl.formatMessage({ defaultMessage: "Stop Meeting" }),
     };
-  });
+  }, [activeNoteId, isOnboarded, elapsedMs, isCapturing, intl]);
 
   useEffect(() => {
     invoke("set_tray_meeting_menu", { menu: trayMenu }).catch((error) => {
