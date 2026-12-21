@@ -20,6 +20,7 @@ import type { NoteCaptureIntent, NoteView } from "../state/notes.state";
 import { getAppState, produceAppState } from "../store";
 import { createId } from "../utils/id.utils";
 import { getLogger } from "../utils/log.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   createNoteCloudSync,
   getActiveNoteId,
@@ -760,12 +761,26 @@ const saveEditsTimeoutByNoteId = new Map<
   ReturnType<typeof setTimeout>
 >();
 
+const clearScheduledSaveEdits = (noteId: string) => {
+  const timeout = saveEditsTimeoutByNoteId.get(noteId);
+  if (timeout) {
+    clearTimeout(timeout);
+    saveEditsTimeoutByNoteId.delete(noteId);
+  }
+};
+
 const scheduleSaveEdits = (noteId: string, delayMs: number) => {
-  clearTimeout(saveEditsTimeoutByNoteId.get(noteId));
+  clearScheduledSaveEdits(noteId);
+  if (getIsPureModeActive()) {
+    return;
+  }
   saveEditsTimeoutByNoteId.set(
     noteId,
     setTimeout(() => {
       saveEditsTimeoutByNoteId.delete(noteId);
+      if (getIsPureModeActive()) {
+        return;
+      }
       const pipeline = getPipelineFor(noteId);
       if (pipeline) {
         void runPipeline(noteId, (id) => pipeline.saveEdits(id));

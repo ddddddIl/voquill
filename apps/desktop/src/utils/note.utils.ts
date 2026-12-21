@@ -14,11 +14,14 @@ import {
   getMemberExceedsLimitByState,
   getMemberWordsRemaining,
 } from "./member.utils";
+import { getIsPureMode } from "./pure-mode.utils";
 import { getGenerativePrefs, getTranscriptionPrefs } from "./user.utils";
 
 /** The signed-in Voquill cloud account whose cloud notes this device shows. */
 export const getCloudNotesUserId = (state: AppState): string | null =>
-  state.auth && !state.isEnterprise ? state.auth.uid : null;
+  !getIsPureMode(state) && state.auth && !state.isEnterprise
+    ? state.auth.uid
+    : null;
 
 /**
  * A mode as the user configured it: an unset mode means Voquill cloud for a

@@ -366,6 +366,7 @@ const createHarness = ({
   let online = true;
   let waiters: (() => void)[] = [];
   let userId: string | null = USER;
+  let pureMode = false;
   const uploads: { url: string; uploadId: string }[] = [];
   const cancelled: string[] = [];
   const activities: (NoteCloudActivity | null)[] = [];
@@ -423,6 +424,7 @@ const createHarness = ({
     },
     now: () => Date.parse(NOW),
     getCloudNotesUserId: () => userId,
+    isPureMode: () => pureMode,
     setActivity: (_noteId, activity) => activities.push(activity),
     onSettled: () => {},
     isNoteOpen: () => noteOpen,
@@ -452,6 +454,9 @@ const createHarness = ({
     },
     setUser(value: string | null) {
       userId = value;
+    },
+    setPureMode(value: boolean) {
+      pureMode = value;
     },
     setNoteOpen(value: boolean) {
       noteOpen = value;
@@ -1324,5 +1329,52 @@ describe("CloudNotePipeline polling (N11)", () => {
     expect(harness.store.getSegments("note").every((s) => !s.audioPath)).toBe(
       true,
     );
+  });
+});
+
+describe("CloudNotePipeline pure mode", () => {
+  it("stops cloud note work without sending requests", async () => {
+    const harness = createHarness({
+      note: localNote({
+        status: "ready",
+        cloud: {
+          ...localNote().cloud!,
+          onServer: true,
+          unsyncedFields: ["personalNotes"],
+        },
+      }),
+    });
+    harness.setPureMode(true);
+
+    await harness.pipeline.process("note");
+    await harness.pipeline.saveEdits("note");
+    await harness.pipeline.regenerate("note");
+    await harness.pipeline.refresh("note");
+    await harness.pipeline.resumeAfterRestart("note");
+    await harness.pipeline.retrySegment("note", "seg-0");
+    await harness.pipeline.dropSegment("note", "seg-0");
+    expect(await harness.pipeline.search("budget")).toEqual([]);
+
+    const events = [];
+    for await (const event of harness.pipeline.ask({
+      question: "what is this?",
+      noteId: "note",
+      history: [],
+    })) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ type: "error", message: "signed_out" }]);
+    expect(harness.server.calls).toEqual([]);
+  });
+
+  it("deletes a note locally without recording or sending a server delete", async () => {
+    const harness = createHarness();
+    harness.setPureMode(true);
+
+    await harness.pipeline.deleteNote("note");
+
+    expect(harness.store.getNote("note")).toBeNull();
+    expect(harness.deletions).toEqual([]);
+    expect(harness.server.calls).toEqual([]);
   });
 });

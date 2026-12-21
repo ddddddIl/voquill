@@ -275,6 +275,8 @@ export type CloudNoteRepoOptions = {
   ownerUserId?: string | null;
   /** How long a call may wait for its response (and a JSON body). */
   timeoutMs?: number;
+  /** When true, every request is refused before any auth or network work. */
+  isDisabled?: () => boolean;
 };
 
 /** API calls give up after this, so a socket left dead by sleep/wake cannot hang a note. */
@@ -357,6 +359,7 @@ export class CloudNoteRepo extends BaseRepo {
   private readonly getAuth: typeof getNewServerAuth;
   private readonly ownerUserId: string | null;
   private readonly timeoutMs: number;
+  private readonly isDisabled: () => boolean;
 
   constructor(options: CloudNoteRepoOptions = {}) {
     super();
@@ -367,6 +370,7 @@ export class CloudNoteRepo extends BaseRepo {
     this.getAuth = options.getAuth ?? getNewServerAuth;
     this.ownerUserId = options.ownerUserId ?? null;
     this.timeoutMs = options.timeoutMs ?? NOTES_REQUEST_TIMEOUT_MS;
+    this.isDisabled = options.isDisabled ?? (() => false);
   }
 
   /** The same client, bound to one account (see `ownerUserId`). */
@@ -393,6 +397,9 @@ export class CloudNoteRepo extends BaseRepo {
       timeoutMs?: number;
     } = {},
   ): Promise<T> {
+    if (this.isDisabled()) {
+      throw new NotesAccountChangedError("Cloud notes are unavailable");
+    }
     const attempt = async (forceRefresh: boolean) => {
       const auth = await this.getAuth(forceRefresh);
       if (!auth || (this.ownerUserId && auth.uid !== this.ownerUserId)) {

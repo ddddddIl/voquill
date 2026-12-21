@@ -85,6 +85,9 @@ export const getMyCloudUserId = (state: AppState): Nullable<string> =>
   state.auth?.uid ?? null;
 
 export const getMyEffectiveUserId = (state: AppState): string => {
+  if (state.local.pureModeEnabled) {
+    return LOCAL_USER_ID;
+  }
   return state.auth?.uid ?? LOCAL_USER_ID;
 };
 

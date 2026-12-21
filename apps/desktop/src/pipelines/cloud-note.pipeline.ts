@@ -70,6 +70,7 @@ export type CloudNotePipelineDeps = {
   sleep(ms: number): Promise<void>;
   now(): number;
   getCloudNotesUserId(): string | null;
+  isPureMode(): boolean;
   setActivity(noteId: string, activity: NoteCloudActivity | null): void;
   /** Called after a note settled, so the list can refresh. */
   onSettled(noteId: string): void;
@@ -147,6 +148,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
    * Each step is idempotent, so a restart simply runs this again.
    */
   async process(noteId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     const note = this.deps.store.getNote(noteId);
     if (this.runningNoteIds.has(noteId) || note?.status !== "pending") {
       return;
@@ -165,6 +169,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
   }
 
   async regenerate(noteId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     const note = this.deps.store.getNote(noteId);
     if (this.runningNoteIds.has(noteId) || note?.status !== "ready") {
       return;
@@ -183,6 +190,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
   }
 
   async resumeAfterRestart(noteId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     const note = this.deps.store.getNote(noteId);
     if (
       !note?.cloud ||
@@ -206,6 +216,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
   }
 
   async saveEdits(noteId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     try {
       await this.pushNote(noteId);
     } catch (error) {
@@ -219,6 +232,10 @@ export class CloudNotePipeline extends BaseNotePipeline {
 
   /** Fetches the full note and stores it; releases audio a ready note no longer needs. */
   async refresh(noteId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      await this.deps.store.loadSegments(noteId);
+      return;
+    }
     const note = this.deps.store.getNote(noteId);
     if (!note?.cloud?.onServer || !this.deps.connectivity.isOnline()) {
       await this.deps.store.loadSegments(noteId);
@@ -248,6 +265,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
     title,
     defaultTitle,
   }: NoteImportInput): Promise<void> {
+    if (this.deps.isPureMode()) {
+      throw new Error("Cloud notes are unavailable");
+    }
     const ownerUserId = this.deps.getCloudNotesUserId();
     if (!ownerUserId) {
       throw new Error("Sign in to import into Voquill cloud");
@@ -310,6 +330,10 @@ export class CloudNotePipeline extends BaseNotePipeline {
     for (const segment of store.getSegments(noteId)) {
       void audio.cancelUpload(segment.id).catch(() => undefined);
     }
+    if (this.deps.isPureMode()) {
+      await store.deleteNote(noteId, { deleteAudio: true });
+      return;
+    }
     const ownerUserId = note?.cloud?.ownerUserId;
     if (ownerUserId) {
       await repo.addDeletion({
@@ -332,6 +356,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
    * after uploading it again when its error says the server lacks the audio.
    */
   async retrySegment(noteId: string, segmentId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     await this.deps.store.updateSegment(noteId, segmentId, (segment) => {
       if (segmentNeedsReupload(segment)) {
         segment.upload = null;
@@ -347,6 +374,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
 
   /** Gives up on a segment whose audio is lost; the rest of the note stays. */
   async dropSegment(noteId: string, segmentId: string): Promise<void> {
+    if (this.deps.isPureMode()) {
+      return;
+    }
     this.assertOwned(noteId);
     const { store, audio } = this.deps;
     const segment = store.getSegments(noteId).find((s) => s.id === segmentId);
@@ -375,6 +405,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
 
   async search(query: string): Promise<NoteSearchResult[]> {
     const { repo, connectivity } = this.deps;
+    if (this.deps.isPureMode()) {
+      return searchLocalNotes(repo, query, null);
+    }
     const ownerUserId = this.deps.getCloudNotesUserId();
     const [local, remote] = await Promise.all([
       searchLocalNotes(repo, query, ownerUserId),
@@ -410,6 +443,10 @@ export class CloudNotePipeline extends BaseNotePipeline {
   }
 
   async *ask(input: NoteAskInput): AsyncGenerator<NoteAskEvent> {
+    if (this.deps.isPureMode()) {
+      yield { type: "error", message: "signed_out" };
+      return;
+    }
     const ownerUserId = this.deps.getCloudNotesUserId();
     if (!ownerUserId) {
       yield { type: "error", message: "signed_out" };
@@ -480,6 +517,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
   }
 
   private assertOwned(noteId: string): Note {
+    if (this.deps.isPureMode()) {
+      throw new NoteUnavailableError();
+    }
     const note = this.deps.store.getNote(noteId);
     if (
       !note?.cloud ||
@@ -498,6 +538,9 @@ export class CloudNotePipeline extends BaseNotePipeline {
    * user throws.
    */
   private async request<T>(noteId: string, call: () => Promise<T>): Promise<T> {
+    if (this.deps.isPureMode()) {
+      throw new NoteUnavailableError();
+    }
     let serverFailures = 0;
     let networkFailures = 0;
     for (;;) {

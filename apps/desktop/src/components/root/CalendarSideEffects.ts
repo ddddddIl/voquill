@@ -6,8 +6,6 @@ import {
   tickEventReminders,
 } from "../../actions/calendar.actions";
 import { useTauriListen } from "../../hooks/tauri.hooks";
-import { useAppStore } from "../../store";
-import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   EVENT_REMINDER_WAKE_TIMER_ID,
   EVT_EVENT_REMINDERS_DISMISS,
@@ -25,19 +23,11 @@ import {
  * is hidden.
  */
 export const CalendarSideEffects = () => {
-  const isPureMode = useAppStore((state) => getIsPureMode(state));
-
   useEffect(() => {
-    if (isPureMode) {
-      return;
-    }
     void tickEventReminders();
-  }, [isPureMode]);
+  }, []);
 
   useTauriListen<WakeTimerPayload>(EVT_WAKE_TIMER, async ({ id }) => {
-    if (isPureMode) {
-      return;
-    }
     if (id === EVENT_REMINDER_WAKE_TIMER_ID) {
       await tickEventReminders();
     }

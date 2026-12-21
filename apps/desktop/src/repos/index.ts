@@ -205,7 +205,7 @@ export const getNoteRepo = (): BaseNoteRepo => {
 };
 
 export const getCloudNoteRepo = (): CloudNoteRepo => {
-  return new CloudNoteRepo();
+  return new CloudNoteRepo({ isDisabled: getIsPureModeActive });
 };
 
 export const getMeetingAudioRepo = (): MeetingAudioRepo => {

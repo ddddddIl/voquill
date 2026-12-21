@@ -12,7 +12,7 @@ import {
 import dayjs from "dayjs";
 import { getIntl } from "../i18n";
 import { getUserPreferencesRepo, getUserRepo } from "../repos";
-import { CloudUserRepo, LocalUserRepo } from "../repos/user.repo";
+import { CloudUserRepo } from "../repos/user.repo";
 import { getAppState, produceAppState } from "../store";
 import {
   type PostProcessingMode,
@@ -380,9 +380,7 @@ export const refreshCurrentUser = async (): Promise<void> => {
 
   try {
     getLogger().verbose("Refreshing current user and preferences");
-    const userRepo = getIsPureModeActive()
-      ? new LocalUserRepo()
-      : getUserRepo();
+    const userRepo = getUserRepo();
     const [userResult, preferencesResult, capabilitiesResult] =
       await Promise.allSettled([
         userRepo.getMyUser(),

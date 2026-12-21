@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { INITIAL_APP_STATE, type AppState } from "../state/app.state";
 import {
   estimateNoteWords,
+  getCloudNotesUserId,
   getLocalNoteProcessedWith,
   getLocalNoteTranscriptionWordBudget,
   getNoteFileName,
@@ -13,10 +14,12 @@ const stateWith = ({
   signedIn = true,
   plan = "pro" as Member["plan"] | null,
   enterprise = false,
+  pureMode = false,
   transcription = "cloud" as "cloud" | "api" | "local" | null,
   postProcessing = "cloud" as "cloud" | "api" | "none" | null,
 }): AppState => ({
   ...INITIAL_APP_STATE,
+  local: { ...INITIAL_APP_STATE.local, pureModeEnabled: pureMode },
   isEnterprise: enterprise,
   auth: signedIn
     ? { uid: "u1", email: null, displayName: null, providers: [] }
@@ -53,6 +56,12 @@ describe("selectNoteStorage", () => {
         stateWith({ plan: null, transcription: null, postProcessing: null }),
       ),
     ).toBe("cloud");
+  });
+
+  it("uses local and hides the cloud account while pure mode is active", () => {
+    const state = stateWith({ pureMode: true });
+    expect(getCloudNotesUserId(state)).toBeNull();
+    expect(selectNoteStorage(state)).toBe("local");
   });
 
   it.each([

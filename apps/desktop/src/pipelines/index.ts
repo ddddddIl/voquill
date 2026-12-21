@@ -15,6 +15,7 @@ import {
 } from "../utils/note-audio.utils";
 import { getGenerativePrefs, getTranscriptionPrefs } from "../utils/user.utils";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   createPromptNoteWriter,
   PERSONAL_NOTES_MAX_TOKENS,
@@ -158,7 +159,11 @@ const getNoteWriter = (): NoteWriter | null => {
   const generator = getChatGenerator();
   if (!generator) return null;
   const state = getAppState();
-  if (getGenerativePrefs(state).mode === "cloud" && !getIsEnterpriseEnabled()) {
+  if (
+    getGenerativePrefs(state).mode === "cloud" &&
+    !getIsEnterpriseEnabled() &&
+    !getIsPureModeActive()
+  ) {
     return createVoquillNoteWriter(getCloudNoteRepo());
   }
   return createPromptNoteWriter({
@@ -262,6 +267,7 @@ export const getCloudNotePipeline = (): CloudNotePipeline => {
     sleep: sleepUntilOnlineOr,
     now: () => Date.now(),
     getCloudNotesUserId: () => getCloudNotesUserId(getAppState()),
+    isPureMode: () => getIsPureModeActive(),
     isNoteOpen: (noteId) => getAppState().notes.openNoteId === noteId,
     setActivity: (noteId, activity) => {
       produceAppState((draft) => {
