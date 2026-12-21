@@ -104,7 +104,7 @@ const updateAppTarget = (
     if (!existing) {
       showErrorSnackbar(
         getIntl().formatMessage({
-          defaultMessage: "App target is not registered.",
+          defaultMessage: "This app hasn't been added yet.",
         }),
       );
       return;

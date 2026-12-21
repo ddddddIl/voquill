@@ -124,7 +124,7 @@ pub fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let register_current_app_item = MenuItem::with_id(
         app,
         "register-current-app",
-        "Register this app",
+        "Add current app",
         true,
         None::<&str>,
     )?;

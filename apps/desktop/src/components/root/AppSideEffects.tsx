@@ -132,7 +132,7 @@ const ENTERPRISE_REFRESH_INTERVAL_MS = 1000 * 60;
 const trayMessages = defineMessages({
   openDashboard: { defaultMessage: "Open Dashboard" },
   copyLastTranscript: { defaultMessage: "Copy Latest Transcript" },
-  registerCurrentApp: { defaultMessage: "Register this app" },
+  registerCurrentApp: { defaultMessage: "Add current app" },
   language: { defaultMessage: "Language" },
   installUpdate: { defaultMessage: "Install Update" },
   quitVoquill: { defaultMessage: "Quit Voquill" },

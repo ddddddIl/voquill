@@ -63,7 +63,7 @@ const messages = defineMessages({
   defaultPasteShortcut: { defaultMessage: "Default paste shortcut" },
   defaultPasteShortcutHint: {
     defaultMessage:
-      "Used for unregistered apps and as the default for new apps",
+      "Used for apps not added yet and as the default for new apps",
   },
   clipboardHistoryProtection: {
     defaultMessage: "Clipboard history protection",
@@ -80,7 +80,7 @@ const messages = defineMessages({
   speed: { defaultMessage: "Speed" },
   noAppsRegistered: {
     defaultMessage:
-      "No apps registered yet. Start dictating in an app and it will appear here.",
+      "No apps added yet. Start dictating in an app and it will appear here.",
   },
   appIcon: { defaultMessage: "App icon" },
   close: { defaultMessage: "Close" },
