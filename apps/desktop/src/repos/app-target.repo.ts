@@ -5,11 +5,14 @@ import {
   TypingNewlineMode,
 } from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
+import { assertInsertionMethodSupported } from "../utils/input-capabilities.utils";
+import { normalizeTypingNewlineMode } from "../utils/output-policy.utils";
 import { BaseRepo } from "./base.repo";
 
-const normalizeAppTarget = (target: AppTarget): AppTarget => ({
+export const normalizeAppTarget = (target: AppTarget): AppTarget => ({
   ...target,
   insertionMethod: normalizeInsertionMethod(target.insertionMethod),
+  typingNewlineMode: normalizeTypingNewlineMode(target.typingNewlineMode),
 });
 
 export type AppTargetUpsertParams = {
@@ -36,6 +39,8 @@ export class LocalAppTargetRepo extends BaseAppTargetRepo {
   }
 
   async upsertAppTarget(params: AppTargetUpsertParams): Promise<AppTarget> {
+    const insertionMethod = normalizeInsertionMethod(params.insertionMethod);
+    await assertInsertionMethodSupported(insertionMethod);
     const target = await invoke<AppTarget>("app_target_upsert", {
       args: {
         id: params.id,
@@ -43,8 +48,8 @@ export class LocalAppTargetRepo extends BaseAppTargetRepo {
         toneId: params.toneId,
         iconPath: params.iconPath,
         pasteKeybind: params.pasteKeybind,
-        insertionMethod: normalizeInsertionMethod(params.insertionMethod),
-        typingNewlineMode: params.typingNewlineMode,
+        insertionMethod,
+        typingNewlineMode: normalizeTypingNewlineMode(params.typingNewlineMode),
         clipboardExcludeHistory: params.clipboardExcludeHistory,
         typingSpeedMs: params.typingSpeedMs,
       },

@@ -25,8 +25,8 @@ import {
   type InsertionMethod,
   type TypingNewlineMode,
 } from "@voquill/types";
-import type { ChangeEvent } from "react";
-import { useMemo } from "react";
+import type { ChangeEvent, SyntheticEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   defineMessages,
   useIntl,
@@ -76,6 +76,7 @@ const messages = defineMessages({
   pasteShortcut: { defaultMessage: "Paste shortcut" },
   lineBreakMethod: { defaultMessage: "Line break method" },
   typingSpeed: { defaultMessage: "Simulated typing speed" },
+  typingSpeedValueText: { defaultMessage: "{value} milliseconds" },
   speed: { defaultMessage: "Speed" },
   noAppsRegistered: {
     defaultMessage:
@@ -109,6 +110,9 @@ const messages = defineMessages({
   accessibilityDescription: {
     defaultMessage:
       "Writes text straight into the field without the clipboard or keyboard. Works in some apps only, and you'll see a message if it isn't supported.",
+  },
+  accessibilityMacOnlyNote: {
+    defaultMessage: "Only available on macOS.",
   },
   typeLabel: { defaultMessage: "Simulated typing" },
   typeDescription: {
@@ -254,6 +258,7 @@ type InsertionMethodSelectProps = {
   onChange: (event: SelectChangeEvent<string>) => void;
   defaultMethod?: InsertionMethod;
   ariaLabel: string;
+  supportsAccessibilityInsert: boolean;
 };
 
 const InsertionMethodSelect = ({
@@ -261,6 +266,7 @@ const InsertionMethodSelect = ({
   onChange,
   defaultMethod,
   ariaLabel,
+  supportsAccessibilityInsert,
 }: InsertionMethodSelectProps) => {
   const intl = useIntl();
   const defaultLabel = () =>
@@ -291,11 +297,21 @@ const InsertionMethodSelect = ({
       {defaultMethod && <MenuItem value="default">{defaultLabel()}</MenuItem>}
       {INSERTION_METHODS.map((method) => {
         const option = INSERTION_METHOD_OPTIONS[method];
+        const disabled =
+          method === "accessibility" && !supportsAccessibilityInsert;
+        const description = disabled
+          ? `${intl.formatMessage(option.description)} ${intl.formatMessage(messages.accessibilityMacOnlyNote)}`
+          : intl.formatMessage(option.description);
         return (
-          <MenuItem key={method} value={method} sx={{ py: 0.75 }}>
+          <MenuItem
+            key={method}
+            value={method}
+            disabled={disabled}
+            sx={{ py: 0.75 }}
+          >
             <MenuOptionContent
               label={intl.formatMessage(option.label)}
-              description={intl.formatMessage(option.description)}
+              description={description}
             />
           </MenuItem>
         );
@@ -383,6 +399,16 @@ export const AppKeybindingsDialog = () => {
   const defaultTypingSpeedMs = useAppStore(
     (state) => getMyUserPreferences(state)?.typingSpeedMs ?? 5,
   );
+  const supportsAccessibilityInsert = useAppStore(
+    (state) => state.inputCapabilities?.supportsAccessibilityInsert ?? false,
+  );
+  const [typingSpeedPreview, setTypingSpeedPreview] = useState<number | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setTypingSpeedPreview(null);
+  }, [defaultTypingSpeedMs]);
 
   const sortedTargets = useMemo(
     () =>
@@ -400,9 +426,9 @@ export const AppKeybindingsDialog = () => {
 
   const handleDefaultChange = (event: SelectChangeEvent<string>) => {
     const value = event.target.value;
-    void updateUserPreferences((prefs) => {
+    updateUserPreferences((prefs) => {
       prefs.pasteKeybind = value === "ctrl+v" ? null : value;
-    });
+    }).catch(() => {});
   };
 
   const handleDefaultInsertionMethodChange = (
@@ -412,9 +438,12 @@ export const AppKeybindingsDialog = () => {
     if (!isInsertionMethod(value)) {
       return;
     }
-    void updateUserPreferences((prefs) => {
+    if (value === "accessibility" && !supportsAccessibilityInsert) {
+      return;
+    }
+    updateUserPreferences((prefs) => {
       prefs.insertionMethod = value === DEFAULT_INSERTION_METHOD ? null : value;
-    });
+    }).catch(() => {});
   };
 
   const handleDefaultTypingNewlineModeChange = (
@@ -424,28 +453,38 @@ export const AppKeybindingsDialog = () => {
     if (!isTypingNewlineMode(value)) {
       return;
     }
-    void updateUserPreferences((prefs) => {
+    updateUserPreferences((prefs) => {
       prefs.typingNewlineMode =
         value === DEFAULT_TYPING_NEWLINE_MODE ? null : value;
-    });
+    }).catch(() => {});
   };
 
   const handleDefaultClipboardExcludeHistoryChange = (
     event: ChangeEvent<HTMLInputElement>,
   ) => {
     const checked = event.target.checked;
-    void updateUserPreferences((prefs) => {
+    updateUserPreferences((prefs) => {
       prefs.clipboardExcludeHistory = checked;
-    });
+    }).catch(() => {});
   };
 
-  const handleDefaultTypingSpeedChange = (
-    _: Event,
+  const handleDefaultTypingSpeedPreviewChange = (
+    _: Event | SyntheticEvent,
+    value: number | number[],
+  ) => {
+    setTypingSpeedPreview(Array.isArray(value) ? value[0] : value);
+  };
+
+  const handleDefaultTypingSpeedCommit = (
+    _: Event | SyntheticEvent,
     value: number | number[],
   ) => {
     const num = Array.isArray(value) ? value[0] : value;
-    void updateUserPreferences((prefs) => {
+    setTypingSpeedPreview(num);
+    updateUserPreferences((prefs) => {
       prefs.typingSpeedMs = num;
+    }).catch(() => {
+      setTypingSpeedPreview(null);
     });
   };
 
@@ -480,6 +519,7 @@ export const AppKeybindingsDialog = () => {
             value={defaultInsertionMethod}
             onChange={handleDefaultInsertionMethodChange}
             ariaLabel={intl.formatMessage(messages.defaultInsertionMethod)}
+            supportsAccessibilityInsert={supportsAccessibilityInsert}
           />
         </Stack>
         {usesSimulatedTyping(defaultInsertionMethod) && (
@@ -524,13 +564,18 @@ export const AppKeybindingsDialog = () => {
               </Typography>
               <Stack direction="row" spacing={2} alignItems="center">
                 <Slider
-                  value={defaultTypingSpeedMs}
-                  onChange={handleDefaultTypingSpeedChange}
+                  value={typingSpeedPreview ?? defaultTypingSpeedMs}
+                  onChange={handleDefaultTypingSpeedPreviewChange}
+                  onChangeCommitted={handleDefaultTypingSpeedCommit}
                   min={1}
                   max={40}
                   step={1}
                   valueLabelDisplay="auto"
                   valueLabelFormat={(value) => `${value}ms`}
+                  aria-label={intl.formatMessage(messages.defaultTypingSpeed)}
+                  getAriaValueText={(value) =>
+                    intl.formatMessage(messages.typingSpeedValueText, { value })
+                  }
                   sx={{ flex: 1 }}
                 />
               </Stack>
@@ -640,6 +685,7 @@ export const AppKeybindingsDialog = () => {
                 defaultClipboardExcludeHistory={defaultClipboardExcludeHistory}
                 defaultPasteKeybind={defaultPasteKeybind}
                 defaultTypingSpeedMs={defaultTypingSpeedMs}
+                supportsAccessibilityInsert={supportsAccessibilityInsert}
               />
             ))}
           </>
@@ -661,6 +707,7 @@ type AppKeybindingRowProps = {
   defaultClipboardExcludeHistory: boolean;
   defaultPasteKeybind: string;
   defaultTypingSpeedMs: number;
+  supportsAccessibilityInsert: boolean;
 };
 
 const AppKeybindingRow = ({
@@ -670,8 +717,16 @@ const AppKeybindingRow = ({
   defaultClipboardExcludeHistory,
   defaultPasteKeybind,
   defaultTypingSpeedMs,
+  supportsAccessibilityInsert,
 }: AppKeybindingRowProps) => {
   const intl = useIntl();
+  const [typingSpeedPreview, setTypingSpeedPreview] = useState<number | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setTypingSpeedPreview(null);
+  }, [target.typingSpeedMs, defaultTypingSpeedMs]);
   const defaultTypingSpeedLabel = intl.formatMessage(
     messages.useDefaultTypingSpeed,
     { speed: defaultTypingSpeedMs },
@@ -700,6 +755,9 @@ const AppKeybindingRow = ({
 
   const handleInsertionMethodChange = (event: SelectChangeEvent<string>) => {
     const value = event.target.value;
+    if (value === "accessibility" && !supportsAccessibilityInsert) {
+      return;
+    }
     void setAppTargetInsertionMethod(
       target.id,
       isInsertionMethod(value) ? value : null,
@@ -724,9 +782,23 @@ const AppKeybindingRow = ({
     );
   };
 
-  const handleTypingSpeedChange = (_: Event, value: number | number[]) => {
+  const handleTypingSpeedPreviewChange = (
+    _: Event | SyntheticEvent,
+    value: number | number[],
+  ) => {
+    setTypingSpeedPreview(Array.isArray(value) ? value[0] : value);
+  };
+
+  const handleTypingSpeedCommit = (
+    _: Event | SyntheticEvent,
+    value: number | number[],
+  ) => {
     const num = Array.isArray(value) ? value[0] : value;
-    void setAppTargetTypingSpeed(target.id, num);
+    setTypingSpeedPreview(num);
+    void setAppTargetTypingSpeed(target.id, num).then(
+      () => setTypingSpeedPreview(null),
+      () => setTypingSpeedPreview(null),
+    );
   };
 
   const handleUseDefaultTypingSpeedChange = (
@@ -785,6 +857,7 @@ const AppKeybindingRow = ({
             onChange={handleInsertionMethodChange}
             defaultMethod={defaultInsertionMethod}
             ariaLabel={intl.formatMessage(messages.insertionMethod)}
+            supportsAccessibilityInsert={supportsAccessibilityInsert}
           />
         </Stack>
       </Stack>
@@ -881,13 +954,18 @@ const AppKeybindingRow = ({
                 {intl.formatMessage(messages.speed)}
               </Typography>
               <Slider
-                value={typingSpeedValue}
-                onChange={handleTypingSpeedChange}
+                value={typingSpeedPreview ?? typingSpeedValue}
+                onChange={handleTypingSpeedPreviewChange}
+                onChangeCommitted={handleTypingSpeedCommit}
                 min={1}
                 max={40}
                 step={1}
                 valueLabelDisplay="auto"
                 valueLabelFormat={(value) => `${value}ms`}
+                aria-label={intl.formatMessage(messages.typingSpeed)}
+                getAriaValueText={(value) =>
+                  intl.formatMessage(messages.typingSpeedValueText, { value })
+                }
                 sx={{ flex: 1 }}
               />
             </Stack>

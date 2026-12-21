@@ -29,6 +29,7 @@ import { CalendarAccount } from "../types/calendar.types";
 import { Vector2 } from "../types/math.types";
 import { OverlayPhase } from "../types/overlay.types";
 import { PermissionMap } from "../types/permission.types";
+import type { InputCapabilities } from "../utils/input-capabilities.utils";
 
 import { AgentRunState } from "./agent.state";
 import { CalendarState, INITIAL_CALENDAR_STATE } from "./calendar.state";
@@ -155,6 +156,7 @@ export type AppState = {
   hotkeyStrategy: Nullable<HotkeyStrategy>;
   supportsAppDetection: boolean;
   supportsPasteKeybinds: PasteKeybindSupport;
+  inputCapabilities: Nullable<InputCapabilities>;
 };
 
 export const INITIAL_APP_STATE: AppState = {
@@ -209,6 +211,7 @@ export const INITIAL_APP_STATE: AppState = {
   hotkeyStrategy: null,
   supportsAppDetection: true,
   supportsPasteKeybinds: "disabled",
+  inputCapabilities: null,
   pillConversationId: null,
   assistantInputMode: "voice",
   isPillFlashShowing: false,

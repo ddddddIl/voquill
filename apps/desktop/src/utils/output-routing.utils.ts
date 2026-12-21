@@ -10,7 +10,13 @@ import {
   type RouteTranscriptOutputResult,
   type TypingNewlineMode,
 } from "@voquill/types";
+import { showAccessibilityFallbackSnackbar } from "../actions/app.actions";
 import { getAppState } from "../store";
+import {
+  getInputCapabilities,
+  resolveInsertionMethod,
+} from "./input-capabilities.utils";
+import { getLogger } from "./log.utils";
 import { sanitizeIndentation } from "./string.utils";
 import { getMyUserPreferences } from "./user.utils";
 
@@ -199,10 +205,24 @@ export const routeTranscriptOutput = async (
     };
   }
 
-  const insertionMethod: InsertionMethod =
+  let insertionMethod: InsertionMethod =
     currentApp?.insertionMethod ??
     prefs?.insertionMethod ??
     DEFAULT_INSERTION_METHOD;
+
+  if (insertionMethod === "accessibility") {
+    const capabilities = await getInputCapabilities().catch((error) => {
+      getLogger().warning(`Failed to load input capabilities: ${error}`);
+      return null;
+    });
+    if (capabilities) {
+      const resolved = resolveInsertionMethod(insertionMethod, capabilities);
+      if (resolved.fellBack) {
+        insertionMethod = resolved.method ?? DEFAULT_INSERTION_METHOD;
+        showAccessibilityFallbackSnackbar();
+      }
+    }
+  }
 
   const typingNewlineMode: TypingNewlineMode =
     currentApp?.typingNewlineMode ??

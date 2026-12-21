@@ -71,6 +71,7 @@ import {
 import { getIsDevMode } from "../../utils/env.utils";
 import { createId } from "../../utils/id.utils";
 import { ADD_TO_DICTIONARY_HOTKEY } from "../../utils/keyboard.utils";
+import { getInputCapabilities } from "../../utils/input-capabilities.utils";
 import { getLogger, initLogging } from "../../utils/log.utils";
 import { sendPillFlashMessage } from "../../utils/overlay.utils";
 import { isPermissionAuthorized } from "../../utils/permission.utils";
@@ -171,15 +172,20 @@ export const AppSideEffects = () => {
   const hotkeyStrategy = useAppStore((state) => state.hotkeyStrategy);
 
   useAsyncEffect(async () => {
-    const [strategy, appDetection, pasteKeybinds] = await Promise.all([
-      invoke<HotkeyStrategy>("get_hotkey_strategy"),
-      invoke<boolean>("supports_app_detection"),
-      invoke<PasteKeybindSupport>("supports_paste_keybinds"),
-    ]);
+    const [strategy, appDetection, pasteKeybinds, inputCapabilities] =
+      await Promise.all([
+        invoke<HotkeyStrategy>("get_hotkey_strategy"),
+        invoke<boolean>("supports_app_detection"),
+        invoke<PasteKeybindSupport>("supports_paste_keybinds"),
+        getInputCapabilities().catch(() => null),
+      ]);
     produceAppState((draft) => {
       draft.hotkeyStrategy = strategy;
       draft.supportsAppDetection = appDetection;
       draft.supportsPasteKeybinds = pasteKeybinds;
+      if (inputCapabilities) {
+        draft.inputCapabilities = inputCapabilities;
+      }
     });
   }, []);
 
