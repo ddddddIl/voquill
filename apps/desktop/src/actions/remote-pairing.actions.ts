@@ -4,6 +4,7 @@ import type {
   RemoteReceiverStatus,
 } from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
+import { getIntl } from "../i18n/intl";
 import { getAppState, produceAppState } from "../store";
 import { registerPairedRemoteDevices } from "../utils/app.utils";
 import { getPlatform } from "../utils/platform.utils";
@@ -72,7 +73,11 @@ export const parseRemotePairingInvite = (
 ): RemotePairingInvite => {
   const trimmed = value.trim();
   if (!trimmed.startsWith(INVITE_PREFIX)) {
-    throw new Error("Pair code is not a valid Voquill remote invite.");
+    throw new Error(
+      getIntl().formatMessage({
+        defaultMessage: "Pair code is not a valid Voquill remote invite.",
+      }),
+    );
   }
 
   const decoded = decodeBase64Url(trimmed.slice(INVITE_PREFIX.length));
@@ -85,7 +90,11 @@ export const parseRemotePairingInvite = (
     !invite.receiverAddress ||
     !invite.pairingCode
   ) {
-    throw new Error("Pair code is missing required receiver information.");
+    throw new Error(
+      getIntl().formatMessage({
+        defaultMessage: "Pair code is missing required receiver information.",
+      }),
+    );
   }
 
   return invite;

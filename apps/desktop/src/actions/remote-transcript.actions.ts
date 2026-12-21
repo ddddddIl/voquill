@@ -1,5 +1,6 @@
 import type { Transcription } from "@voquill/types";
 import dayjs from "dayjs";
+import { getIntl } from "../i18n/intl";
 import { getTranscriptionRepo } from "../repos";
 import { getAppState, produceAppState } from "../store";
 import { createId } from "../utils/id.utils";
@@ -85,5 +86,10 @@ export const handleRemoteFinalTextReceived = async (
     getLogger().warning(`Failed to store remote transcript: ${error}`);
   });
 
-  showSnackbar("Remote transcript inserted.", { mode: "success" });
+  showSnackbar(
+    getIntl().formatMessage({
+      defaultMessage: "Remote transcript inserted.",
+    }),
+    { mode: "success" },
+  );
 };

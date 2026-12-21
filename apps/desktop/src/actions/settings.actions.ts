@@ -1,4 +1,5 @@
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { getIntl } from "../i18n/intl";
 import { produceAppState, getAppState } from "../store";
 import { showErrorSnackbar } from "./app.actions";
 
@@ -80,7 +81,10 @@ export const setAutoLaunchEnabled = async (enabled: boolean): Promise<void> => {
       draft.settings.autoLaunchStatus = "error";
     });
     showErrorSnackbar(
-      "Unable to update auto start preference. Please try again.",
+      getIntl().formatMessage({
+        defaultMessage:
+          "Unable to update auto start preference. Please try again.",
+      }),
     );
   }
 };

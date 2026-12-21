@@ -188,7 +188,9 @@ function getOpenAICompatibleConfig(
     });
   }
   return {
-    displayName: "OpenAI Compatible",
+    displayName: getIntl().formatMessage({
+      defaultMessage: "OpenAI Compatible",
+    }),
     defaultBaseUrl: OPENAI_COMPATIBLE_DEFAULT_URL,
     showIncludeV1Path: true,
     fields,

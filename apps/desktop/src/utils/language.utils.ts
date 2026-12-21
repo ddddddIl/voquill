@@ -129,7 +129,7 @@ export const PRIMARY_LANGUAGE_SENTINEL = "primary";
 
 /** These are all the supported languages. Anything not supported by Whisper needs to be post processed into the language of choice */
 export const DICTATION_LANGUAGES = {
-  [AUTO_LANGUAGE]: "Auto-detect",
+  [AUTO_LANGUAGE]: getIntl().formatMessage({ defaultMessage: "Auto-detect" }),
   ...WHISPER_LANGUAGES,
 
   // chinese (Traditional Chinese (Taiwan), Traditional Chinese (Hong Kong), and Simplified Chinese)

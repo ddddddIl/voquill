@@ -1,6 +1,9 @@
 import { Box, Switch, TextField, Typography } from "@mui/material";
-import { FormattedMessage, useIntl } from "react-intl";
-import type { ProviderFormConfig } from "./api-key-provider-config";
+import { FormattedMessage, type IntlShape, useIntl } from "react-intl";
+import type {
+  ProviderFieldDescriptor,
+  ProviderFormConfig,
+} from "./api-key-provider-config";
 
 type ProviderFormFieldsProps = {
   config: ProviderFormConfig;
@@ -10,6 +13,22 @@ type ProviderFormFieldsProps = {
   includeV1Path?: boolean;
   onIncludeV1PathChange?: (value: boolean) => void;
   isEditing?: boolean;
+};
+
+const resolvePlaceholder = (
+  field: ProviderFieldDescriptor,
+  isEditing: boolean | undefined,
+  intl: IntlShape,
+): string | undefined => {
+  if (isEditing && field.type === "password") {
+    return intl.formatMessage({
+      defaultMessage: "Leave blank to keep current key",
+    });
+  }
+  if (typeof field.placeholder === "string") {
+    return field.placeholder;
+  }
+  return field.placeholder ? intl.formatMessage(field.placeholder) : undefined;
 };
 
 export const ProviderFormFields = ({
@@ -30,17 +49,7 @@ export const ProviderFormFields = ({
           label={field.label}
           value={values[field.key] ?? ""}
           onChange={(e) => onChange(field.key, e.target.value)}
-          placeholder={
-            isEditing && field.type === "password"
-              ? intl.formatMessage({
-                  defaultMessage: "Leave blank to keep current key",
-                })
-              : typeof field.placeholder === "string"
-                ? field.placeholder
-                : field.placeholder
-                  ? intl.formatMessage(field.placeholder)
-                  : undefined
-          }
+          placeholder={resolvePlaceholder(field, isEditing, intl)}
           size="small"
           fullWidth
           type={field.type ?? "text"}

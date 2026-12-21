@@ -5,7 +5,7 @@ import {
   User,
   UserPreferences,
 } from "@voquill/types";
-import { detectLocale } from "../i18n/intl";
+import { detectLocale, getIntl } from "../i18n/intl";
 import { getUserPreferencesRepo, getUserRepo } from "../repos";
 import {
   INITIAL_ONBOARDING_STATE,
@@ -238,7 +238,11 @@ export const finishOnboarding = async () => {
   const state = getAppState();
   const existingUser = getMyUser(state);
   if (!existingUser) {
-    throw new Error("Cannot finish onboarding: user not found");
+    throw new Error(
+      getIntl().formatMessage({
+        defaultMessage: "Cannot finish onboarding: user not found",
+      }),
+    );
   }
 
   clearLocalStorageValue("voquill:checklist-writing-style");

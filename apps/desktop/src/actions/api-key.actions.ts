@@ -1,5 +1,6 @@
 import { ApiKey } from "@voquill/types";
 import dayjs from "dayjs";
+import { getIntl } from "../i18n/intl";
 import { getApiKeyRepo } from "../repos";
 import type {
   CreateApiKeyPayload,
@@ -46,7 +47,11 @@ export const loadApiKeys = async (): Promise<void> => {
       produceAppState((draft) => {
         draft.settings.apiKeysStatus = "error";
       });
-      showErrorSnackbar("Failed to load API keys. Please try again.");
+      showErrorSnackbar(
+        getIntl().formatMessage({
+          defaultMessage: "Failed to load API keys. Please try again.",
+        }),
+      );
     })
     .finally(() => {
       loadApiKeysPromise = null;
@@ -74,7 +79,11 @@ export const createApiKey = async (
   } catch (error) {
     console.error("Failed to create API key", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to save API key.",
+      error instanceof Error
+        ? error.message
+        : getIntl().formatMessage({
+            defaultMessage: "Failed to save API key.",
+          }),
     );
     throw error;
   }
@@ -111,7 +120,11 @@ export const deleteApiKey = async (id: string): Promise<void> => {
   } catch (error) {
     console.error("Failed to delete API key", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to delete API key.",
+      error instanceof Error
+        ? error.message
+        : getIntl().formatMessage({
+            defaultMessage: "Failed to delete API key.",
+          }),
     );
     throw error;
   }
@@ -137,7 +150,11 @@ export const updateApiKey = async (
   } catch (error) {
     console.error("Failed to update API key", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to update API key.",
+      error instanceof Error
+        ? error.message
+        : getIntl().formatMessage({
+            defaultMessage: "Failed to update API key.",
+          }),
     );
     throw error;
   }

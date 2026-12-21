@@ -32,12 +32,17 @@ export const upsertTone = async (tone: Tone): Promise<Tone> => {
 
     await activateAndSelectTone(saved.id);
 
-    showSnackbar("Tone saved successfully", { mode: "success" });
+    showSnackbar(
+      getIntl().formatMessage({ defaultMessage: "Tone saved successfully" }),
+      { mode: "success" },
+    );
     return saved;
   } catch (error) {
     console.error("Failed to save tone", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to save tone.",
+      error instanceof Error
+        ? error.message
+        : getIntl().formatMessage({ defaultMessage: "Failed to save tone." }),
     );
     throw error;
   }
@@ -68,21 +73,29 @@ export const deleteTone = async (id: string): Promise<void> => {
       await getUserPreferencesRepo().setUserPreferences(prefs);
     }
 
-    showSnackbar("Tone deleted successfully", { mode: "success" });
+    showSnackbar(
+      getIntl().formatMessage({ defaultMessage: "Tone deleted successfully" }),
+      { mode: "success" },
+    );
   } catch (error) {
     console.error("Failed to delete tone", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to delete tone.",
+      error instanceof Error
+        ? error.message
+        : getIntl().formatMessage({ defaultMessage: "Failed to delete tone." }),
     );
     throw error;
   }
 };
 
 export const setActiveTone = async (toneId: string | null): Promise<void> => {
+  const intl = getIntl();
   try {
     const currentPrefs = getAppState().userPrefs;
     if (!currentPrefs) {
-      throw new Error("User preferences not found");
+      throw new Error(
+        intl.formatMessage({ defaultMessage: "User preferences not found" }),
+      );
     }
 
     const updatedPrefs = {
@@ -95,13 +108,20 @@ export const setActiveTone = async (toneId: string | null): Promise<void> => {
       draft.userPrefs = updatedPrefs;
     });
 
-    showSnackbar(toneId ? "Default tone set" : "Default tone cleared", {
-      mode: "success",
-    });
+    showSnackbar(
+      toneId
+        ? intl.formatMessage({ defaultMessage: "Default tone set" })
+        : intl.formatMessage({ defaultMessage: "Default tone cleared" }),
+      {
+        mode: "success",
+      },
+    );
   } catch (error) {
     console.error("Failed to set active tone", error);
     showErrorSnackbar(
-      error instanceof Error ? error.message : "Failed to set active tone.",
+      error instanceof Error
+        ? error.message
+        : intl.formatMessage({ defaultMessage: "Failed to set active tone." }),
     );
     throw error;
   }

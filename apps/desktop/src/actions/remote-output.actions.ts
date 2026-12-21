@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getActiveRemoteTarget } from "../utils/device.utils";
 import { getAppState } from "../store";
+import { getIntl } from "../i18n/intl";
 import { showErrorSnackbar, showSnackbar } from "./app.actions";
 
 export const sendRemoteTestOutput = async (
@@ -13,7 +14,11 @@ export const sendRemoteTestOutput = async (
       mode: "test",
     },
   });
-  showSnackbar("Remote test acknowledged.");
+  showSnackbar(
+    getIntl().formatMessage({
+      defaultMessage: "Remote test acknowledged.",
+    }),
+  );
 };
 
 export const sendTextToActiveRemoteTarget = async (
@@ -22,14 +27,19 @@ export const sendTextToActiveRemoteTarget = async (
 ): Promise<void> => {
   const state = getAppState();
   const target = getActiveRemoteTarget(state);
+  const intl = getIntl();
   if (!target) {
-    showErrorSnackbar("Select a paired receiver first.");
+    showErrorSnackbar(
+      intl.formatMessage({ defaultMessage: "Select a paired receiver first." }),
+    );
     return;
   }
 
   const trimmed = text.trim();
   if (!trimmed) {
-    showErrorSnackbar("There is no text to send.");
+    showErrorSnackbar(
+      intl.formatMessage({ defaultMessage: "There is no text to send." }),
+    );
     return;
   }
 
@@ -41,5 +51,11 @@ export const sendTextToActiveRemoteTarget = async (
     },
   });
 
-  showSnackbar(`Sent to ${target.name}.`, { mode: "success" });
+  showSnackbar(
+    intl.formatMessage(
+      { defaultMessage: "Sent to {name}." },
+      { name: target.name },
+    ),
+    { mode: "success" },
+  );
 };

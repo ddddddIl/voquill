@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listify } from "@voquill/utilities";
+import { getIntl } from "../i18n/intl";
 import { getAuthRepo, getMemberRepo } from "../repos";
 import type { LoginMode } from "../state/login.state";
 import { getAppState, produceAppState } from "../store";
@@ -39,7 +40,9 @@ export const submitSignIn = async (): Promise<void> => {
     });
   } catch {
     produceAppState((state) => {
-      state.login.errorMessage = "An error occurred while signing in.";
+      state.login.errorMessage = getIntl().formatMessage({
+        defaultMessage: "An error occurred while signing in.",
+      });
       state.login.status = "idle";
     });
   }
@@ -75,8 +78,9 @@ export const handleGoogleAuthPayload = async (
   } catch (error) {
     console.error("Google auth error:", error);
     produceAppState((state) => {
-      state.login.errorMessage =
-        "An error occurred while signing in with Google.";
+      state.login.errorMessage = getIntl().formatMessage({
+        defaultMessage: "An error occurred while signing in with Google.",
+      });
       state.login.status = "idle";
     });
   }
@@ -116,7 +120,10 @@ export const submitSignUp = async (): Promise<void> => {
   } catch (e) {
     produceAppState((state) => {
       state.login.errorMessage =
-        String(e) || "An error occurred while signing up.";
+        String(e) ||
+        getIntl().formatMessage({
+          defaultMessage: "An error occurred while signing up.",
+        });
       state.login.status = "idle";
     });
   }
@@ -190,7 +197,9 @@ export const handleEnterpriseOidcPayload = async (
   } catch (error) {
     console.error("Enterprise OIDC auth error:", error);
     produceAppState((state) => {
-      state.login.errorMessage = "An error occurred while signing in with SSO.";
+      state.login.errorMessage = getIntl().formatMessage({
+        defaultMessage: "An error occurred while signing in with SSO.",
+      });
       state.login.status = "idle";
     });
   }
