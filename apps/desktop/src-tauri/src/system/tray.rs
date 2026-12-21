@@ -55,9 +55,17 @@ pub const EVT_STOP_MEETING: &str = "tray-stop-meeting";
 
 const TRAY_LANGUAGE_ITEM_PREFIX: &str = "tray-lang:";
 
-static UPDATE_MENU_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
-static LANGUAGE_SUBMENU: OnceLock<Submenu<tauri::Wry>> = OnceLock::new();
+static TRAY_STATIC_ITEMS: OnceLock<TrayStaticItems> = OnceLock::new();
 static MEETING_SECTION: OnceLock<MeetingSection> = OnceLock::new();
+
+struct TrayStaticItems {
+    open_dashboard: MenuItem<tauri::Wry>,
+    copy_last_transcript: MenuItem<tauri::Wry>,
+    register_current_app: MenuItem<tauri::Wry>,
+    language: Submenu<tauri::Wry>,
+    install_update: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
 
 /// The meeting items between the last two separators. `shown` tracks which of
 /// `items` are currently in the menu, in order.
@@ -75,6 +83,17 @@ pub struct TrayMeetingMenu {
     pub start_label: Option<String>,
     pub status_label: Option<String>,
     pub stop_label: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayMenuLabels {
+    pub open_dashboard_label: String,
+    pub copy_last_transcript_label: String,
+    pub register_current_app_label: String,
+    pub language_label: String,
+    pub install_update_label: String,
+    pub quit_label: String,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, specta::Type)]
@@ -102,7 +121,6 @@ pub fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     )?;
     let update_item =
         MenuItem::with_id(app, "install-update", "Install Update", false, None::<&str>)?;
-    let _ = UPDATE_MENU_ITEM.set(update_item.clone());
     let register_current_app_item = MenuItem::with_id(
         app,
         "register-current-app",
@@ -111,7 +129,6 @@ pub fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let language_submenu = SubmenuBuilder::new(app, "Language").build()?;
-    let _ = LANGUAGE_SUBMENU.set(language_submenu.clone());
     let start_meeting_item = MenuItem::with_id(
         app,
         "start-meeting",
@@ -123,6 +140,14 @@ pub fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let stop_meeting_item =
         MenuItem::with_id(app, "stop-meeting", "Stop Meeting", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit-voquill", "Quit Voquill", true, None::<&str>)?;
+    let _ = TRAY_STATIC_ITEMS.set(TrayStaticItems {
+        open_dashboard: open_item.clone(),
+        copy_last_transcript: copy_last_transcript_item.clone(),
+        register_current_app: register_current_app_item.clone(),
+        language: language_submenu.clone(),
+        install_update: update_item.clone(),
+        quit: quit_item.clone(),
+    });
 
     let menu = MenuBuilder::new(app)
         .item(&open_item)
@@ -222,8 +247,8 @@ pub fn set_menu_icon(
     let image = Image::from_bytes(bytes).map_err(|err| err.to_string())?;
     tray.set_icon(Some(image)).map_err(|err| err.to_string())?;
 
-    if let Some(update_item) = UPDATE_MENU_ITEM.get() {
-        let _ = update_item.set_enabled(update_available);
+    if let Some(items) = TRAY_STATIC_ITEMS.get() {
+        let _ = items.install_update.set_enabled(update_available);
     }
 
     #[cfg(target_os = "macos")]
@@ -241,9 +266,10 @@ pub fn set_tray_language_menu(
 ) -> Result<(), String> {
     use tauri::menu::CheckMenuItem;
 
-    let submenu = LANGUAGE_SUBMENU
+    let submenu = &TRAY_STATIC_ITEMS
         .get()
-        .ok_or("Language submenu not initialized")?;
+        .ok_or("Tray static items not initialized")?
+        .language;
 
     let existing_count = submenu.items().map_err(|err| err.to_string())?.len();
     for _ in 0..existing_count {
@@ -317,5 +343,38 @@ pub fn set_tray_meeting_menu(_app: &tauri::AppHandle, menu: TrayMeetingMenu) -> 
     }
 
     *shown = desired;
+    Ok(())
+}
+
+pub fn set_tray_labels(_app: &tauri::AppHandle, labels: TrayMenuLabels) -> Result<(), String> {
+    let items = TRAY_STATIC_ITEMS
+        .get()
+        .ok_or("Tray static items not initialized")?;
+
+    items
+        .open_dashboard
+        .set_text(labels.open_dashboard_label)
+        .map_err(|err| err.to_string())?;
+    items
+        .copy_last_transcript
+        .set_text(labels.copy_last_transcript_label)
+        .map_err(|err| err.to_string())?;
+    items
+        .register_current_app
+        .set_text(labels.register_current_app_label)
+        .map_err(|err| err.to_string())?;
+    items
+        .language
+        .set_text(labels.language_label)
+        .map_err(|err| err.to_string())?;
+    items
+        .install_update
+        .set_text(labels.install_update_label)
+        .map_err(|err| err.to_string())?;
+    items
+        .quit
+        .set_text(labels.quit_label)
+        .map_err(|err| err.to_string())?;
+
     Ok(())
 }

@@ -466,6 +466,14 @@ async setMenuIcon(variant: MenuIconVariant, updateAvailable: boolean) : Promise<
     else return { status: "error", error: e  as any };
 }
 },
+async setTrayLabels(labels: TrayMenuLabels) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_tray_labels", { labels }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async setTrayVisible(visible: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_tray_visible", { visible }) };
@@ -1465,6 +1473,7 @@ export type TranscriptionAudioSnapshot = { filePath: string; durationMs: number 
  * set. The status line is always disabled.
  */
 export type TrayMeetingMenu = { startLabel: string | null; statusLabel: string | null; stopLabel: string | null }
+export type TrayMenuLabels = { openDashboardLabel: string; copyLastTranscriptLabel: string; registerCurrentAppLabel: string; languageLabel: string; installUpdateLabel: string; quitLabel: string }
 export type UnreferencedMeetingAudio = { noteId: string; segmentId: string; audioPath: string; durationMs: number; 
 /**
  * A note with this id exists (for any account).

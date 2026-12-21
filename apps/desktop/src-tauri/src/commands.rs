@@ -2141,6 +2141,15 @@ pub fn set_tray_language_menu(
 
 #[tauri::command]
 #[specta::specta]
+pub fn set_tray_labels(
+    app: AppHandle,
+    labels: crate::system::tray::TrayMenuLabels,
+) -> Result<(), String> {
+    crate::system::tray::set_tray_labels(&app, labels)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn set_tray_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     use tauri::tray::TrayIconId;
     if let Some(tray) = app.tray_by_id(&TrayIconId::new("main")) {
