@@ -7,6 +7,7 @@ Cross-platform voice-to-text desktop application built with Tauri 2 (Rust + Type
 ### Prerequisites
 
 - Node.js 18+
+- pnpm 10+
 - Rust 1.77+
 - Platform-specific dependencies (see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
 
@@ -15,20 +16,25 @@ Cross-platform voice-to-text desktop application built with Tauri 2 (Rust + Type
 Use platform-specific commands (required for native features):
 
 ```bash
-npm run dev:mac          # macOS
-npm run dev:windows      # Windows
-npm run dev:linux        # Linux
+pnpm run dev:mac          # macOS
+pnpm run dev:windows      # Windows
+pnpm run dev:linux        # Linux
+pnpm run dev:linux:gpu    # Linux with GPU sidecar required
 ```
 
-> **Note:** Do not use `npm run dev` directly—use the platform-specific commands above.
+> **Note:** Do not use `pnpm run dev` directly—use the platform-specific commands above.
 
 ### Build & Quality
 
 ```bash
-npm run build            # Build frontend
-npm run lint             # ESLint
-npm run check-types      # TypeScript type checking
-npm run test:webdriver   # E2E smoke tests
+pnpm run build            # Build frontend
+pnpm run lint             # Prettier check + oxlint
+pnpm run lint:fix         # Format with Prettier + oxlint --fix
+pnpm run test             # Run Vitest suite
+pnpm run test:unit        # Run unit tests under src/
+pnpm run test:integration # Run integration tests
+pnpm run test:evals       # Run eval tests
+pnpm run test:webdriver   # E2E smoke tests
 ```
 
 ## Project Structure
@@ -38,8 +44,11 @@ src/
 ├── actions/         # Business logic orchestration
 ├── components/      # React components
 ├── hooks/           # Reusable React hooks
+├── i18n/            # Locale files (10 languages) and react-intl setup
 ├── repos/           # Data access (local SQLite / cloud Firebase)
 ├── state/           # Zustand state slices
+├── strategies/      # Dictation and input strategies
+├── tools/           # Assistant and paste tools
 ├── types/           # TypeScript types
 └── utils/           # Pure utility functions
 
@@ -47,9 +56,9 @@ src-tauri/
 └── src/
     ├── commands.rs  # Tauri commands (TypeScript ↔ Rust bridge)
     ├── app.rs       # Application setup
-    ├── db/          # SQLite migrations and queries
+    ├── db/          # SQLite migrations (through 075_history_retention_limit.sql) and queries
     ├── domain/      # Rust domain models
-    ├── platform/    # Platform-specific code (audio, keyboard, whisper)
+    ├── platform/    # Platform-specific code (audio, clipboard transactions, keyboard, whisper)
     └── system/      # System utilities (models, GPU, tray)
 ```
 
@@ -70,30 +79,42 @@ src-tauri/
 | `VOQUILL_ENABLE_DEVTOOLS` | Open dev tools on startup |
 | `VOQUILL_DESKTOP_PLATFORM` | Override platform detection |
 
+## Key Fork Additions
+
+Compared with `upstream/main`, this desktop app includes:
+
+- **OpenRouter audio transcription**: model picker, provider routing, zero data retention (`zdr`) privacy setting, and nullable API key field updates.
+- **Multi-mode text insertion & safe clipboard**: per-app and global output policies (`074_output_insertion_modes.sql`), cross-platform clipboard transactions with snapshot restoration and privacy exclusion markers, and five newline modes for simulated typing.
+- **History retention limit**: configurable limit in More Settings (`075_history_retention_limit.sql`) backed by unified transcription history cleanup.
+- **Full desktop localization**: TypeScript-driven system tray labels and complete `react-intl` coverage across all 10 locales.
+
 ## Internationalization
 
-Uses [react-intl](https://formatjs.io/docs/react-intl/) with auto-generated message IDs.
+Uses [react-intl](https://formatjs.io/docs/react-intl/) with auto-generated message IDs across 10 locales (`de`, `en`, `es`, `fr`, `it`, `ko`, `pt`, `pt-BR`, `zh-CN`, `zh-TW`), including system tray menu labels driven from TypeScript.
 
 ```bash
-npm run i18n:extract     # Extract messages to en.json
-npm run i18n:sync        # Sync to other locales
+pnpm run i18n:extract     # Extract messages to en.json (with pruning)
+pnpm run i18n:sync        # Sync keys to other locales
+pnpm run i18n             # Extract and sync in one step
 ```
 
 ### Adding Translations
 
-1. Use `<FormattedMessage defaultMessage="..." />` in components
-2. Run `npm run i18n:extract` to update `src/i18n/locales/en.json`
-3. Run `npm run i18n:sync` to propagate keys to other locales
-4. Add translations to each locale file
+1. Use `<FormattedMessage defaultMessage="..." />` or `useIntl()` in components
+2. Run `pnpm run i18n` to update `src/i18n/locales/en.json` and propagate keys to other locales
+3. Add translations to each locale file
 
 ## Testing
 
 ```bash
+# Run unit tests
+pnpm run test:unit
+
 # Install tauri-driver (one-time)
 cargo install tauri-driver
 
 # Run E2E tests
-npm run test:webdriver
+pnpm run test:webdriver
 ```
 
 ## IDE Setup
