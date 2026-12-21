@@ -7,6 +7,7 @@ import {
 } from "../../actions/user.actions";
 import { useAppStore } from "../../store";
 import { getAllowsChangePostProcessing } from "../../utils/enterprise.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getEffectivePostProcessingMode } from "../../utils/user.utils";
 import { ManagedByOrgNotice } from "../common/ManagedByOrgNotice";
 import { type PostProcessingMode } from "../../types/ai.types";
@@ -29,11 +30,13 @@ export const AIPostProcessingConfiguration = ({
   hideCloudOption,
 }: AIPostProcessingConfigurationProps) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const postProcessing = useAppStore(
     (state) => state.settings.aiPostProcessing,
   );
   const effectiveMode = useAppStore(getEffectivePostProcessingMode);
   const allowChange = useAppStore(getAllowsChangePostProcessing);
+  const shouldHideCloud = hideCloudOption || isPureMode;
 
   const handleModeChange = useCallback((mode: PostProcessingMode) => {
     void setPreferredPostProcessingMode(mode);
@@ -54,7 +57,7 @@ export const AIPostProcessingConfiguration = ({
         onChange={handleModeChange}
         options={[
           ...maybeArrayElements<SegmentedControlOption<PostProcessingMode>>(
-            !hideCloudOption,
+            !shouldHideCloud,
             [
               {
                 value: "cloud",
@@ -87,7 +90,7 @@ export const AIPostProcessingConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
     </Stack>
   );
 };

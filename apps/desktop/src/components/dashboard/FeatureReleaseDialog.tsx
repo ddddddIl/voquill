@@ -24,6 +24,7 @@ import {
   getHotkeyCombosForAction,
 } from "../../utils/keyboard.utils";
 import { getEffectivePlan } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getIsOnboarded, getMyUser } from "../../utils/user.utils";
 import { HotkeyBadge } from "../common/HotkeyBadge";
 import { AIAgentModeConfiguration } from "../settings/AIAgentModeConfiguration";
@@ -195,6 +196,7 @@ const ProcessorPage = () => {
 };
 
 export const FeatureReleaseDialog = () => {
+  const isPureMode = useAppStore(getIsPureMode);
   const featureSeenAt = useAppStore((state) => state.local.featureSeenAt);
   const userCreatedAt = useAppStore((state) => getMyUser(state)?.createdAt);
   const isOnboarded = useAppStore((state) => getIsOnboarded(state));
@@ -206,6 +208,7 @@ export const FeatureReleaseDialog = () => {
 
   const pageCount = isCommunity ? 4 : 3;
   const open =
+    !isPureMode &&
     isOnboarded &&
     !!userCreatedAt &&
     userCreatedAt < CURRENT_FEATURE_DATE &&
@@ -223,6 +226,10 @@ export const FeatureReleaseDialog = () => {
       void setPreferredAgentMode("cloud");
     }
   }, [open, isCommunity]);
+
+  if (isPureMode) {
+    return null;
+  }
 
   const handleDismiss = () => {
     markFeatureSeen(CURRENT_FEATURE_DATE);

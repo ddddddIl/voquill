@@ -5,6 +5,7 @@ import { openUpgradePlanDialog } from "../../actions/pricing.actions";
 import { useAppStore } from "../../store";
 import { trackButtonClick } from "../../utils/analytics.utils";
 import { getMyMember } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -14,9 +15,14 @@ export const OutOfWordsCard = ({
   wordsRemaining: number;
 }) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const thisWeekResetAt = useAppStore(
     (state) => getMyMember(state)?.thisWeekResetAt ?? null,
   );
+
+  if (isPureMode) {
+    return null;
+  }
 
   const handleUpgrade = () => {
     trackButtonClick("out_of_words_card_upgrade_click");

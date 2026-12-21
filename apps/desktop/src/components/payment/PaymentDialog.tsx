@@ -12,8 +12,10 @@ import { produceAppState, useAppStore } from "../../store";
 import { trackPaymentComplete } from "../../utils/analytics.utils";
 import { registerMembers } from "../../utils/app.utils";
 import { getEffectiveAuth } from "../../utils/auth.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 export const PaymentDialog = () => {
+  const isPureMode = useAppStore(getIsPureMode);
   const open = useAppStore((state) => state.payment.open);
   const priceId = useAppStore((state) => state.payment.priceId);
   const stripe = useStripe();
@@ -62,6 +64,10 @@ export const PaymentDialog = () => {
   useOnExit(() => {
     handleClose();
   });
+
+  if (isPureMode) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">

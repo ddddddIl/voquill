@@ -21,6 +21,7 @@ import {
   getEffectivePlan,
   getIsPaidSubscriber,
 } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { PricingPlan } from "../../utils/price.utils";
 import { LoginForm } from "../login/LoginForm";
 import { FormContainer } from "../onboarding/OnboardingShared";
@@ -28,6 +29,7 @@ import { PlanList } from "./PlanList";
 
 export const UpgradePlanDialog = () => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const open = useAppStore((state) => state.pricing.upgradePlanDialog);
   const view = useAppStore((state) => state.pricing.upgradePlanDialogView);
   const currPlan = useAppStore(getEffectivePlan);
@@ -36,6 +38,10 @@ export const UpgradePlanDialog = () => {
   const targPlan = useAppStore((state) => state.pricing.upgradePlanPendingPlan);
 
   useEffect(() => {
+    if (isPureMode) {
+      return;
+    }
+
     const isTargPlanPro =
       targPlan === "pro_monthly" || targPlan === "pro_yearly";
 
@@ -47,7 +53,7 @@ export const UpgradePlanDialog = () => {
       tryOpenPaymentDialogForPricingPlan(targPlan);
       showUpgradePlanList();
     }
-  }, [currLoggedIn, currPlan, isPaidSubscriber, targPlan]);
+  }, [currLoggedIn, currPlan, isPaidSubscriber, targPlan, isPureMode]);
 
   useEffect(() => {
     if (open && isPaidSubscriber) {
@@ -65,7 +71,7 @@ export const UpgradePlanDialog = () => {
     selectUpgradePlan(plan);
   };
 
-  if (!open) {
+  if (isPureMode || !open) {
     return null;
   }
 

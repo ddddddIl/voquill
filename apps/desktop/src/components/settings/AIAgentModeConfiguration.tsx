@@ -7,6 +7,7 @@ import {
 } from "../../actions/user.actions";
 import { useAppStore } from "../../store";
 import { type AgentMode } from "../../types/ai.types";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getEffectiveAgentMode } from "../../utils/user.utils";
 import {
   SegmentedControl,
@@ -24,8 +25,10 @@ export const AIAgentModeConfiguration = ({
   hideCloudOption,
 }: AIAgentModeConfigurationProps) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const agentMode = useAppStore((state) => state.settings.agentMode);
   const effectiveMode = useAppStore(getEffectiveAgentMode);
+  const shouldHideCloud = hideCloudOption || isPureMode;
 
   const handleModeChange = useCallback((mode: AgentMode) => {
     void setPreferredAgentMode(mode);
@@ -42,7 +45,7 @@ export const AIAgentModeConfiguration = ({
         onChange={handleModeChange}
         options={[
           ...maybeArrayElements<SegmentedControlOption<AgentMode>>(
-            !hideCloudOption,
+            !shouldHideCloud,
             [
               {
                 value: "cloud",
@@ -73,7 +76,7 @@ export const AIAgentModeConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
     </Stack>
   );
 };

@@ -72,6 +72,7 @@ import { DICTATION_WORDS_EXCEEDED_ERROR_CODE } from "../../pipelines/local-note.
 import { getNoteResumeBlocker } from "../../utils/note-audio.utils";
 import { getPlatform } from "../../utils/platform.utils";
 import { describeNoteError } from "../../utils/note-error.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   formatNoteDuration,
   getDisplayNote,
@@ -431,6 +432,7 @@ const NoteProblem = ({
   severity?: "error" | "warning";
 }) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const description = describeNoteError(intl, error);
   const showRetry = Boolean(onRetry) && description.retryable;
   const hasActions = description.upgrade || showRetry || Boolean(action);
@@ -477,7 +479,7 @@ const NoteProblem = ({
               <FormattedMessage defaultMessage="Retry" />
             </Button>
           )}
-          {description.upgrade && (
+          {description.upgrade && !isPureMode && (
             <Button
               color="inherit"
               size="small"
@@ -1088,12 +1090,14 @@ const NoteViews = ({
 
 /** For a local note out of Voquill dictation words: process it as a cloud note instead. */
 const UseVoquillCloudAction = ({ note }: { note: Note }) => {
+  const isPureMode = useAppStore(getIsPureMode);
   const available = useAppStore(
     (state) =>
       Boolean(getCloudNotesUserId(state)) &&
       getLocalNoteTranscribesWithVoquill(state),
   );
   if (
+    isPureMode ||
     note.storage !== "local" ||
     note.error?.code !== DICTATION_WORDS_EXCEEDED_ERROR_CODE ||
     !available

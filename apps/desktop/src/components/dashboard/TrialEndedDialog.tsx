@@ -16,6 +16,7 @@ import { markUpgradeDialogSeen } from "../../actions/user.actions";
 import { useAppStore } from "../../store";
 import { trackButtonClick, trackPageView } from "../../utils/analytics.utils";
 import { getMyMember } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getMyUser } from "../../utils/user.utils";
 import { surfaceMainWindow } from "../../utils/window.utils";
 import { TrialEndedBackground } from "./TrialEndedBackground";
@@ -25,6 +26,7 @@ const MIN_WORDS_THRESHOLD = 100;
 export const TrialEndedDialog = () => {
   const intl = useIntl();
   const hasFocusedRef = useRef(false);
+  const isPureMode = useAppStore(getIsPureMode);
 
   const shouldShowUpgradeDialog = useAppStore(
     (state) => getMyUser(state)?.shouldShowUpgradeDialog ?? false,
@@ -48,6 +50,7 @@ export const TrialEndedDialog = () => {
   const usagePercent = Math.min(100, (wordsThisWeek / freeWordsPerWeek) * 100);
 
   const shouldShow =
+    !isPureMode &&
     shouldShowUpgradeDialog &&
     wordsThisWeek >= MIN_WORDS_THRESHOLD &&
     memberPlan !== "pro";
@@ -66,6 +69,10 @@ export const TrialEndedDialog = () => {
       trackPageView("upgrade_dialog_after_trial_end");
     }
   }, [shouldShow, freeWordsPerWeek, intl]);
+
+  if (isPureMode) {
+    return null;
+  }
 
   const handleDismiss = async () => {
     trackButtonClick("dismiss_upgrade_dialog_after_trial_end");

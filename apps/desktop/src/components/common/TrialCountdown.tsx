@@ -10,9 +10,11 @@ import {
   getTrialDaysRemaining,
   getTrialProgress,
 } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { minutesToMilliseconds } from "../../utils/time.utils";
 
 export const TrialCountdown = () => {
+  const isPureMode = useAppStore(getIsPureMode);
   const daysRemaining = useAppStore(getTrialDaysRemaining);
   const progress = useAppStore(getTrialProgress);
   const [, setTick] = useState(0);
@@ -32,7 +34,7 @@ export const TrialCountdown = () => {
     });
   };
 
-  if (daysRemaining == null || progress == null) {
+  if (isPureMode || daysRemaining == null || progress == null) {
     return null;
   }
 

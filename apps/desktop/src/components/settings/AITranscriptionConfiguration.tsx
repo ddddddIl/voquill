@@ -38,6 +38,7 @@ import {
 import { useAppStore } from "../../store";
 import { CPU_DEVICE_VALUE, type TranscriptionMode } from "../../types/ai.types";
 import { getAllowsChangeTranscription } from "../../utils/enterprise.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getEffectiveTranscriptionMode } from "../../utils/user.utils";
 import { formatSize } from "../../utils/format.utils";
 import { type LocalSidecarDownloadSnapshot } from "../../sidecars";
@@ -151,9 +152,11 @@ export const AITranscriptionConfiguration = ({
   hideCloudOption,
 }: AITranscriptionConfigurationProps) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const transcription = useAppStore((state) => state.settings.aiTranscription);
   const effectiveMode = useAppStore(getEffectiveTranscriptionMode);
   const allowChange = useAppStore(getAllowsChangeTranscription);
+  const shouldHideCloud = hideCloudOption || isPureMode;
   const localTranscriptionConfig = transcription.localModelManagement;
 
   const hasSelectedDevice = transcription.availableDevices.some(
@@ -298,7 +301,7 @@ export const AITranscriptionConfiguration = ({
         onChange={handleModeChange}
         options={[
           ...maybeArrayElements<SegmentedControlOption<TranscriptionMode>>(
-            !hideCloudOption,
+            !shouldHideCloud,
             [
               {
                 value: "cloud",
@@ -578,7 +581,7 @@ export const AITranscriptionConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
     </Stack>
   );
 };

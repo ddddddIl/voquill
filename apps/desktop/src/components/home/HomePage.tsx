@@ -13,6 +13,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store";
 import { getMyMember } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   getDictationSpeed,
   getEffectiveStreak,
@@ -55,6 +56,7 @@ function StatCard({
 
 export default function HomePage() {
   const user = useAppStore(getMyUser);
+  const isPureMode = useAppStore(getIsPureMode);
   const userName = useAppStore(getMyUserName);
   const streak = useAppStore(getEffectiveStreak);
   const intl = useIntl();
@@ -93,8 +95,8 @@ export default function HomePage() {
           <DictationInstruction />
         </Box>
 
-        <TrialExtensionCard />
-        {showUpgradeCard && (
+        {!isPureMode && <TrialExtensionCard />}
+        {!isPureMode && showUpgradeCard && (
           <OutOfWordsCard wordsRemaining={freeWordsRemaining} />
         )}
 

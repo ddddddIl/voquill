@@ -5,8 +5,10 @@ import { openUpgradePlanDialog } from "../../actions/pricing.actions";
 import { useAppStore } from "../../store";
 import { trackButtonClick } from "../../utils/analytics.utils";
 import { getMyMember } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 export const FreeWordsRemaining = () => {
+  const isPureMode = useAppStore(getIsPureMode);
   const wordsThisWeek = useAppStore(
     (state) => getMyMember(state)?.wordsThisWeek ?? 0,
   );
@@ -14,6 +16,10 @@ export const FreeWordsRemaining = () => {
     (state) => state.config?.freeWordsPerWeek ?? 1_000,
   );
   const [hovered, setHovered] = useState(false);
+
+  if (isPureMode) {
+    return null;
+  }
 
   const wordsRemaining = Math.max(0, freeWordsPerWeek - wordsThisWeek);
   const remainingPercent = Math.max(

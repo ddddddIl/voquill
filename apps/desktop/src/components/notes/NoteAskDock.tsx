@@ -31,6 +31,7 @@ import { NOTE_ASK_LIMITS } from "../../repos/cloud-note.repo";
 import type { NoteAskMessage } from "../../state/notes.state";
 import { produceAppState, useAppStore } from "../../store";
 import { describeNoteError } from "../../utils/note-error.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   getNoteAskAvailability,
   type NoteAskAvailability,
@@ -81,6 +82,7 @@ const AskError = ({
   partial: boolean;
 }) => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const text = (() => {
     switch (code) {
       case "post_processing_disabled":
@@ -124,7 +126,7 @@ const AskError = ({
                 }}
               />
             )}{" "}
-            {problem.upgrade && (
+            {problem.upgrade && !isPureMode && (
               <Link component="button" onClick={openUpgradePlanDialog}>
                 <FormattedMessage defaultMessage="Upgrade" />
               </Link>
