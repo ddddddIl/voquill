@@ -563,7 +563,7 @@ fn prefer_restore_failure(
         Some(Err(SafePasteError::RestoreFailed(detail))) => {
             SafePasteError::RestoreFailed(format!("{detail}; {primary}"))
         }
-        Some(Err(err)) => {
+        Some(Err(err)) if *err != primary => {
             SafePasteError::Unknown(format!("{primary}; clipboard owner thread failed: {err}"))
         }
         _ => primary,
@@ -1361,6 +1361,13 @@ mod tests {
             primary
         );
         assert_eq!(prefer_restore_failure(primary.clone(), &None), primary);
+    }
+
+    #[test]
+    fn keeps_primary_when_worker_reports_same_error() {
+        let primary = SafePasteError::PasteKeystrokeFailed;
+        let worker = Some(Err(SafePasteError::PasteKeystrokeFailed));
+        assert_eq!(prefer_restore_failure(primary.clone(), &worker), primary);
     }
 
     #[test]
