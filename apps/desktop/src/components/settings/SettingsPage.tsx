@@ -60,6 +60,7 @@ import {
   WHISPER_LANGUAGES,
 } from "../../utils/language.utils";
 import { getIsPaidSubscriber } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   getDetectedSystemLocale,
   getGenerativePrefs,
@@ -75,6 +76,7 @@ import { DashboardEntryLayout } from "../dashboard/DashboardEntryLayout";
 export default function SettingsPage() {
   const hasEmailProvider = useAppStore(getHasEmailProvider);
   const isSubscribed = useAppStore(getIsPaidSubscriber);
+  const isPureMode = useAppStore(getIsPureMode);
   const isEnterprise = useAppStore((state) => state.isEnterprise);
   const allowChangeTranscription = useAppStore(getAllowsChangeTranscription);
   const allowChangePostProcessing = useAppStore(getAllowsChangePostProcessing);
@@ -467,7 +469,7 @@ export default function SettingsPage() {
     </Section>
   );
 
-  const advanced = (
+  const advanced = isPureMode ? null : (
     <Section
       title={<FormattedMessage defaultMessage="Advanced" />}
       description={
@@ -516,17 +518,21 @@ export default function SettingsPage() {
     <Section
       title={<FormattedMessage defaultMessage="Danger zone" />}
       description={
-        <FormattedMessage defaultMessage="Be careful with these actions. They can have significant consequences for your account." />
+        isPureMode ? (
+          <FormattedMessage defaultMessage="Be careful with these actions. They can have significant consequences for your local data." />
+        ) : (
+          <FormattedMessage defaultMessage="Be careful with these actions. They can have significant consequences for your account." />
+        )
       }
     >
-      {!isSignedIn && (
+      {(isPureMode || !isSignedIn) && (
         <ListTile
           title={<FormattedMessage defaultMessage="Clear local data" />}
           leading={<DeleteForeverOutlined />}
           onClick={openClearLocalDataDialog}
         />
       )}
-      {isSignedIn && (
+      {isSignedIn && !isPureMode && (
         <ListTile
           sx={{ mt: 1 }}
           title={<FormattedMessage defaultMessage="Delete account" />}

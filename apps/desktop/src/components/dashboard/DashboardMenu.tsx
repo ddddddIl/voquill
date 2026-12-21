@@ -12,6 +12,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { FormattedMessage } from "react-intl";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { ListTile } from "../common/ListTile";
 import { DiscordListTile } from "./DiscordListTile";
 import { MobileAppListTile } from "./MobileAppListTile";
@@ -65,6 +66,7 @@ export const DashboardMenu = ({ onChoose }: DashboardMenuProps) => {
   const location = useLocation();
   const nav = useNavigate();
   const isEnterprise = useAppStore((state) => state.isEnterprise);
+  const isPureMode = useAppStore(getIsPureMode);
   const isUpdateAvailable = useAppStore(
     (state) => state.updater.status === "ready",
   );
@@ -98,16 +100,19 @@ export const DashboardMenu = ({ onChoose }: DashboardMenuProps) => {
       <Box sx={{ flexGrow: 1, overflowY: "auto" }}>{list}</Box>
       <Box sx={{ mt: 2, p: 2 }}>
         {isUpdateAvailable && <UpdateListTile />}
-        {!isEnterprise && !isUpdateAvailable && <MobileAppListTile />}
-        {isEnterprise ? (
-          <ListTile
-            onClick={() => openUrl("mailto:support@voquill.com")}
-            leading={<HelpOutline />}
-            title={<FormattedMessage defaultMessage="Support" />}
-          />
-        ) : (
-          <DiscordListTile />
+        {!isPureMode && !isEnterprise && !isUpdateAvailable && (
+          <MobileAppListTile />
         )}
+        {!isPureMode &&
+          (isEnterprise ? (
+            <ListTile
+              onClick={() => openUrl("mailto:support@voquill.com")}
+              leading={<HelpOutline />}
+              title={<FormattedMessage defaultMessage="Support" />}
+            />
+          ) : (
+            <DiscordListTile />
+          ))}
         <ListTile
           key={settingsPath}
           onClick={() => onChooseHandler(settingsPath)}

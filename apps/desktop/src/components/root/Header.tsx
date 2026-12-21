@@ -18,6 +18,7 @@ import {
   getIsPro,
   planToDisplayName,
 } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getInitials } from "../../utils/string.utils";
 import { getMyUser } from "../../utils/user.utils";
 import { FreeWordsRemaining } from "../common/FreeWordsRemaining";
@@ -62,6 +63,7 @@ export const AppHeader = () => {
   const nav = useNavigate();
   const { leftContent } = useHeaderPortal();
   const isOnboarded = useIsOnboarded();
+  const isPureMode = useAppStore(getIsPureMode);
   const isPro = useAppStore(getIsPro);
   const isOnTrial = useAppStore(getIsOnTrial);
   const plan = useAppStore((state) => getEffectivePlan(state));
@@ -127,7 +129,7 @@ export const AppHeader = () => {
   ];
 
   let rightContent: React.ReactNode;
-  if (isOnboarded) {
+  if (isOnboarded && !isPureMode) {
     rightContent = (
       <Stack direction="row" alignItems="center" gap={1.5}>
         {isGpuBuild && (

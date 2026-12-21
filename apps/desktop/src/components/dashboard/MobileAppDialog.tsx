@@ -13,6 +13,7 @@ import { FormattedMessage } from "react-intl";
 import qrCodeAndroid from "../../assets/qr-code-android.png";
 import qrCodeIos from "../../assets/qr-code-ios.png";
 import { produceAppState, useAppStore } from "../../store";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 const closeMobileAppDialog = () => {
   produceAppState((draft) => {
@@ -22,6 +23,11 @@ const closeMobileAppDialog = () => {
 
 export const MobileAppDialog = () => {
   const open = useAppStore((state) => state.settings.mobileAppDialogOpen);
+  const isPureMode = useAppStore(getIsPureMode);
+
+  if (isPureMode) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onClose={closeMobileAppDialog} maxWidth="sm" fullWidth>

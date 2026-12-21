@@ -21,12 +21,14 @@ import {
   getIsPowerModeEnabled,
 } from "../../utils/assistant-mode.utils";
 import { AGENT_DICTATE_HOTKEY } from "../../utils/keyboard.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { AIAgentModeConfiguration } from "./AIAgentModeConfiguration";
 import { HotkeySetting } from "./HotkeySetting";
 
 export const AIAgentModeDialog = () => {
   const intl = useIntl();
   const open = useAppStore((state) => state.settings.agentModeDialogOpen);
+  const isPureMode = useAppStore(getIsPureMode);
   const assistantModeEnabled = useAppStore(getIsAssistantModeEnabled);
   const powerModeEnabled = useAppStore(getIsPowerModeEnabled);
   const handleClose = () => {
@@ -147,7 +149,11 @@ export const AIAgentModeDialog = () => {
                   <FormattedMessage defaultMessage="Assistant mode" />
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  <FormattedMessage defaultMessage="Assistant mode is disabled by default. This is a new feature — if you have any feedback, please stop by our Discord channel" />
+                  {isPureMode ? (
+                    <FormattedMessage defaultMessage="Assistant mode is disabled by default." />
+                  ) : (
+                    <FormattedMessage defaultMessage="Assistant mode is disabled by default. This is a new feature — if you have any feedback, please stop by our Discord channel" />
+                  )}
                 </Typography>
               </Stack>
               <Switch
