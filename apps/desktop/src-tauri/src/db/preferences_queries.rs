@@ -1,6 +1,9 @@
 use sqlx::{Row, SqlitePool};
 
-use crate::domain::{preferences::DEFAULT_DICTATION_LIMIT_MINUTES, UserPreferences};
+use crate::domain::{
+    preferences::{DEFAULT_DICTATION_LIMIT_MINUTES, DEFAULT_HISTORY_RETENTION_LIMIT},
+    UserPreferences,
+};
 const SEP: &str = "::";
 
 fn serialize_additional_languages(languages: &Option<Vec<String>>) -> Option<String> {
@@ -63,9 +66,10 @@ pub async fn upsert_user_preferences(
              insertion_method,
              typing_speed_ms,
              typing_newline_mode,
-             clipboard_exclude_history
+             clipboard_exclude_history,
+             history_retention_limit
          )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42)
          ON CONFLICT(user_id) DO UPDATE SET
             transcription_mode = excluded.transcription_mode,
             transcription_api_key_id = excluded.transcription_api_key_id,
@@ -106,7 +110,8 @@ pub async fn upsert_user_preferences(
             insertion_method = excluded.insertion_method,
             typing_speed_ms = excluded.typing_speed_ms,
             typing_newline_mode = excluded.typing_newline_mode,
-            clipboard_exclude_history = excluded.clipboard_exclude_history",
+            clipboard_exclude_history = excluded.clipboard_exclude_history,
+            history_retention_limit = excluded.history_retention_limit",
     )
     .bind(&preferences.user_id)
     .bind(&preferences.transcription_mode)
@@ -149,6 +154,7 @@ pub async fn upsert_user_preferences(
     .bind(preferences.typing_speed_ms)
     .bind(&preferences.typing_newline_mode)
     .bind(preferences.clipboard_exclude_history)
+    .bind(preferences.history_retention_limit)
     .execute(&pool)
     .await?;
 
@@ -201,7 +207,8 @@ pub async fn fetch_user_preferences(
             insertion_method,
             typing_speed_ms,
             typing_newline_mode,
-            clipboard_exclude_history
+            clipboard_exclude_history,
+            history_retention_limit
          FROM user_preferences
          WHERE user_id = ?1
          LIMIT 1",
@@ -345,6 +352,9 @@ pub async fn fetch_user_preferences(
             .flatten()
             .map(|v| v != 0)
             .unwrap_or(true),
+        history_retention_limit: row
+            .try_get::<i64, _>("history_retention_limit")
+            .unwrap_or(DEFAULT_HISTORY_RETENTION_LIMIT),
     });
 
     Ok(preferences)
@@ -374,4 +384,52 @@ pub async fn fetch_transcription_mode(pool: SqlitePool) -> Result<Option<String>
     .await?;
 
     Ok(row.flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        for migration in crate::db::migrations() {
+            sqlx::raw_sql(migration.sql).execute(&pool).await.unwrap();
+        }
+        pool
+    }
+
+    #[test]
+    fn history_retention_limit_defaults_and_round_trips() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            let mut preferences: UserPreferences =
+                serde_json::from_value(json!({ "userId": "local-user-id" })).unwrap();
+            assert_eq!(preferences.history_retention_limit, 20);
+
+            upsert_user_preferences(pool.clone(), &preferences)
+                .await
+                .unwrap();
+            let stored = fetch_user_preferences(pool.clone(), "local-user-id")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.history_retention_limit, 20);
+
+            preferences.history_retention_limit = 50;
+            upsert_user_preferences(pool.clone(), &preferences)
+                .await
+                .unwrap();
+            let stored = fetch_user_preferences(pool.clone(), "local-user-id")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.history_retention_limit, 50);
+        });
+    }
 }
