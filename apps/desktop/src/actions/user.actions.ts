@@ -1,5 +1,8 @@
 import {
   type AgentMode,
+  DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+  DEFAULT_INSERTION_METHOD,
+  DEFAULT_TYPING_NEWLINE_MODE,
   DictationPillVisibility,
   Nullable,
   StylingMode,
@@ -117,7 +120,9 @@ export const createDefaultPreferences = (): UserPreferences => ({
   dictationAudioDim: 1.0,
   pasteKeybind: null,
   menuBarIconHidden: false,
-  insertionMethod: null,
+  insertionMethod: DEFAULT_INSERTION_METHOD,
+  typingNewlineMode: DEFAULT_TYPING_NEWLINE_MODE,
+  clipboardExcludeHistory: DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   typingSpeedMs: null,
 });
 

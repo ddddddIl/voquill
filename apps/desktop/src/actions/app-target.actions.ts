@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { AppTarget, Nullable } from "@voquill/types";
+import {
+  AppTarget,
+  InsertionMethod,
+  Nullable,
+  TypingNewlineMode,
+} from "@voquill/types";
 import { getRec } from "@voquill/utilities";
 import { getAppTargetRepo, getStorageRepo } from "../repos";
 import { AppTargetUpsertParams } from "../repos/app-target.repo";
@@ -55,6 +60,8 @@ export const setAppTargetTone = async (
       iconPath: existing.iconPath ?? null,
       pasteKeybind: existing.pasteKeybind ?? null,
       insertionMethod: existing.insertionMethod ?? null,
+      typingNewlineMode: existing.typingNewlineMode ?? null,
+      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
       typingSpeedMs: existing.typingSpeedMs ?? null,
     });
   } catch (error) {
@@ -85,6 +92,8 @@ export const setAppTargetPasteKeybind = async (
       iconPath: existing.iconPath ?? null,
       pasteKeybind,
       insertionMethod: existing.insertionMethod ?? null,
+      typingNewlineMode: existing.typingNewlineMode ?? null,
+      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
       typingSpeedMs: existing.typingSpeedMs ?? null,
     });
   } catch (error) {
@@ -99,7 +108,7 @@ export const setAppTargetPasteKeybind = async (
 
 export const setAppTargetInsertionMethod = async (
   id: string,
-  insertionMethod: string | null,
+  insertionMethod: InsertionMethod | null,
 ): Promise<void> => {
   const existing = getAppState().appTargetById[id];
   if (!existing) {
@@ -115,6 +124,8 @@ export const setAppTargetInsertionMethod = async (
       iconPath: existing.iconPath ?? null,
       pasteKeybind: existing.pasteKeybind ?? null,
       insertionMethod,
+      typingNewlineMode: existing.typingNewlineMode ?? null,
+      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
       typingSpeedMs: existing.typingSpeedMs ?? null,
     });
   } catch (error) {
@@ -123,6 +134,73 @@ export const setAppTargetInsertionMethod = async (
       error instanceof Error
         ? error.message
         : "Failed to update app target insertion method.",
+    );
+  }
+};
+
+export const setAppTargetTypingNewlineMode = async (
+  id: string,
+  typingNewlineMode: TypingNewlineMode | null,
+): Promise<void> => {
+  const existing = getAppState().appTargetById[id];
+  if (!existing) {
+    showErrorSnackbar("App target is not registered.");
+    return;
+  }
+
+  try {
+    await upsertAppTarget({
+      id,
+      name: existing.name,
+      toneId: existing.toneId ?? null,
+      iconPath: existing.iconPath ?? null,
+      pasteKeybind: existing.pasteKeybind ?? null,
+      insertionMethod: existing.insertionMethod ?? null,
+      typingNewlineMode,
+      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
+      typingSpeedMs: existing.typingSpeedMs ?? null,
+    });
+  } catch (error) {
+    console.error("Failed to update app target typing newline mode", error);
+    showErrorSnackbar(
+      error instanceof Error
+        ? error.message
+        : "Failed to update app target typing newline mode.",
+    );
+  }
+};
+
+export const setAppTargetClipboardExcludeHistory = async (
+  id: string,
+  clipboardExcludeHistory: boolean | null,
+): Promise<void> => {
+  const existing = getAppState().appTargetById[id];
+  if (!existing) {
+    showErrorSnackbar("App target is not registered.");
+    return;
+  }
+
+  try {
+    await upsertAppTarget({
+      id,
+      name: existing.name,
+      toneId: existing.toneId ?? null,
+      iconPath: existing.iconPath ?? null,
+      pasteKeybind: existing.pasteKeybind ?? null,
+      insertionMethod: existing.insertionMethod ?? null,
+      typingNewlineMode: existing.typingNewlineMode ?? null,
+      clipboardExcludeHistory,
+      typingSpeedMs: existing.typingSpeedMs ?? null,
+    });
+  } catch (error) {
+    console.error(
+      "Failed to update app target clipboard history setting",
+      error,
+    );
+    showErrorSnackbar(
+      error instanceof Error
+        ? error.message
+        : "Failed to update app target clipboard history setting.",
     );
   }
 };
@@ -145,6 +223,8 @@ export const setAppTargetTypingSpeed = async (
       iconPath: existing.iconPath ?? null,
       pasteKeybind: existing.pasteKeybind ?? null,
       insertionMethod: existing.insertionMethod ?? null,
+      typingNewlineMode: existing.typingNewlineMode ?? null,
+      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
       typingSpeedMs,
     });
   } catch (error) {
@@ -202,6 +282,8 @@ export const tryRegisterCurrentAppTarget = async (): Promise<
           iconPath: iconPath ?? existingApp?.iconPath ?? null,
           pasteKeybind: existingApp?.pasteKeybind ?? defaultPasteKeybind,
           insertionMethod: existingApp?.insertionMethod ?? null,
+          typingNewlineMode: existingApp?.typingNewlineMode ?? null,
+          clipboardExcludeHistory: existingApp?.clipboardExcludeHistory ?? null,
           typingSpeedMs: existingApp?.typingSpeedMs ?? null,
         });
       });

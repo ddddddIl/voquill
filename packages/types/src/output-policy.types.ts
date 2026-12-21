@@ -39,6 +39,15 @@ export function isInsertionMethod(value: unknown): value is InsertionMethod {
   return isOneOf(INSERTION_METHODS, value);
 }
 
+export function normalizeInsertionMethod(
+  value: string | null | undefined,
+): InsertionMethod | null {
+  if (value === "paste") {
+    return DEFAULT_INSERTION_METHOD;
+  }
+  return isInsertionMethod(value) ? value : null;
+}
+
 export function isTypingNewlineMode(
   value: unknown,
 ): value is TypingNewlineMode {

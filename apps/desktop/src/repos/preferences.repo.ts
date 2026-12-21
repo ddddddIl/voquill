@@ -1,9 +1,13 @@
 import {
   AgentMode,
+  DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   DictationPillVisibility,
+  isTypingNewlineMode,
   Nullable,
+  normalizeInsertionMethod,
   PostProcessingMode,
   TranscriptionMode,
+  TypingNewlineMode,
   UserPreferences,
 } from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -53,7 +57,15 @@ type LocalUserPreferences = {
   useNewBackend: boolean;
   menuBarIconHidden: boolean;
   insertionMethod: Nullable<string>;
+  typingNewlineMode: Nullable<string>;
+  clipboardExcludeHistory: boolean;
   typingSpeedMs: Nullable<number>;
+};
+
+const normalizeTypingNewlineMode = (
+  value: Nullable<string>,
+): Nullable<TypingNewlineMode> => {
+  return isTypingNewlineMode(value) ? value : null;
 };
 
 // Normalize post-processing mode for backwards compatibility
@@ -111,7 +123,10 @@ export const fromLocalPreferences = (
   dictationAudioDim: preferences.dictationAudioDim ?? 1.0,
   pasteKeybind: preferences.pasteKeybind ?? null,
   menuBarIconHidden: preferences.menuBarIconHidden ?? false,
-  insertionMethod: preferences.insertionMethod ?? null,
+  insertionMethod: normalizeInsertionMethod(preferences.insertionMethod),
+  typingNewlineMode: normalizeTypingNewlineMode(preferences.typingNewlineMode),
+  clipboardExcludeHistory:
+    preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   typingSpeedMs: preferences.typingSpeedMs ?? null,
 });
 
@@ -159,7 +174,10 @@ export const toLocalPreferences = (
   pasteKeybind: preferences.pasteKeybind ?? null,
   useNewBackend: true,
   menuBarIconHidden: preferences.menuBarIconHidden ?? false,
-  insertionMethod: preferences.insertionMethod ?? null,
+  insertionMethod: normalizeInsertionMethod(preferences.insertionMethod),
+  typingNewlineMode: normalizeTypingNewlineMode(preferences.typingNewlineMode),
+  clipboardExcludeHistory:
+    preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   typingSpeedMs: preferences.typingSpeedMs ?? null,
 });
 
