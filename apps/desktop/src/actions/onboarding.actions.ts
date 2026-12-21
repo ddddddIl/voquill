@@ -16,6 +16,7 @@ import { getAppState, produceAppState } from "../store";
 import { CURRENT_COHORT } from "../utils/analytics.utils";
 import { DEFAULT_DICTATION_LIMIT_MINUTES } from "../utils/dictation-limit.utils";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
+import { DEFAULT_HISTORY_RETENTION_LIMIT } from "../utils/history-retention.utils";
 import { PRIMARY_LANGUAGE_SENTINEL } from "../utils/language.utils";
 import {
   EMAIL_TONE_ID,
@@ -197,6 +198,7 @@ export const submitOnboarding = async () => {
       incognitoModeEnabled: false,
       incognitoModeIncludeInStats: false,
       dictationLimitMinutes: DEFAULT_DICTATION_LIMIT_MINUTES,
+      historyRetentionLimit: DEFAULT_HISTORY_RETENTION_LIMIT,
       dictationPillVisibility: "persistent",
       realtimeOutputEnabled: false,
       remoteOutputEnabled: false,

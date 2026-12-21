@@ -25,6 +25,10 @@ import {
 } from "../utils/dictation-limit.utils";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import {
+  DEFAULT_HISTORY_RETENTION_LIMIT,
+  normalizeHistoryRetentionLimit,
+} from "../utils/history-retention.utils";
+import {
   getInputCapabilities,
   resolveInsertionMethod,
 } from "../utils/input-capabilities.utils";
@@ -119,6 +123,7 @@ export const createDefaultPreferences = (): UserPreferences => ({
   incognitoModeEnabled: false,
   incognitoModeIncludeInStats: false,
   dictationLimitMinutes: DEFAULT_DICTATION_LIMIT_MINUTES,
+  historyRetentionLimit: DEFAULT_HISTORY_RETENTION_LIMIT,
   dictationPillVisibility: "while_active",
   realtimeOutputEnabled: false,
   remoteOutputEnabled: false,
@@ -815,6 +820,20 @@ export const setDictationLimitMinutes = async (
     getIntl().formatMessage({
       defaultMessage:
         "Failed to save dictation limit preference. Please try again.",
+    }),
+  );
+};
+
+export const setHistoryRetentionLimit = async (
+  limit: number,
+): Promise<void> => {
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.historyRetentionLimit = normalizeHistoryRetentionLimit(limit);
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save history retention preference. Please try again.",
     }),
   );
 };

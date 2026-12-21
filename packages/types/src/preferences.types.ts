@@ -31,6 +31,7 @@ export type UserPreferences = {
   incognitoModeEnabled: boolean;
   incognitoModeIncludeInStats: boolean;
   dictationLimitMinutes: number;
+  historyRetentionLimit: number;
   dictationPillVisibility: DictationPillVisibility;
   realtimeOutputEnabled: boolean;
   remoteOutputEnabled: boolean;
