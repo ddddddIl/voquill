@@ -7,7 +7,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { OllamaRepo, OpenAICompatibleRepo } from "../../repos/ollama.repo";
 import { OLLAMA_DEFAULT_URL } from "../../utils/ollama.utils";
 
@@ -28,6 +28,7 @@ export const OllamaModelPicker = ({
   disabled = false,
   provider = "ollama",
 }: OllamaModelPickerProps) => {
+  const intl = useIntl();
   const [models, setModels] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -114,7 +115,9 @@ export const OllamaModelPicker = ({
         <TextField
           {...params}
           label={<FormattedMessage defaultMessage="Model" />}
-          placeholder="Select or type a model"
+          placeholder={intl.formatMessage({
+            defaultMessage: "Select or type a model",
+          })}
           slotProps={{
             inputLabel: { ...params.InputLabelProps, shrink: true },
           }}

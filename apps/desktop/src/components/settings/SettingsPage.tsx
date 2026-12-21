@@ -221,7 +221,11 @@ export default function SettingsPage() {
       if (url) {
         openUrl(url);
       } else {
-        showErrorSnackbar("Unable to open manage subscription page.");
+        showErrorSnackbar(
+          intl.formatMessage({
+            defaultMessage: "Unable to open manage subscription page.",
+          }),
+        );
       }
     } catch (error) {
       showErrorSnackbar(error);
@@ -380,7 +384,11 @@ export default function SettingsPage() {
                 size="small"
                 variant="outlined"
                 fullWidth
-                inputProps={{ "aria-label": "Dictation language" }}
+                inputProps={{
+                  "aria-label": intl.formatMessage({
+                    defaultMessage: "Dictation language",
+                  }),
+                }}
                 MenuProps={{
                   PaperProps: {
                     style: {
@@ -429,7 +437,12 @@ export default function SettingsPage() {
           title={
             <Stack direction="row" alignItems="center">
               <FormattedMessage defaultMessage="Assistant mode" />
-              <Chip label="Beta" size="small" color="primary" sx={{ ml: 1 }} />
+              <Chip
+                label={<FormattedMessage defaultMessage="Beta" />}
+                size="small"
+                color="primary"
+                sx={{ ml: 1 }}
+              />
             </Stack>
           }
           leading={<AutoAwesomeOutlined />}

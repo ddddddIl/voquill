@@ -11,7 +11,7 @@ import {
 } from "@mui/material";
 import { Nullable } from "@voquill/types";
 import { useCallback, useEffect, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { setPreferredMicrophone } from "../../actions/user.actions";
 import { useMyPreferredMicrophone } from "../../hooks/user.hooks";
 import { produceAppState, useAppStore } from "../../store";
@@ -20,6 +20,7 @@ import { MicrophoneSelector } from "../microphone/MicrophoneSelector";
 import { MicrophoneTester } from "../microphone/MicrophoneTester";
 
 export const MicrophoneDialog = () => {
+  const intl = useIntl();
   const open = useAppStore((state) => state.settings.microphoneDialogOpen);
   const savedPreference = useMyPreferredMicrophone();
 
@@ -63,11 +64,16 @@ export const MicrophoneDialog = () => {
       setHasChanges(false);
       setSaveSuccess(true);
     } catch {
-      setSaveError("Failed to save microphone preference. Please try again.");
+      setSaveError(
+        intl.formatMessage({
+          defaultMessage:
+            "Failed to save microphone preference. Please try again.",
+        }),
+      );
     } finally {
       setSaving(false);
     }
-  }, [hasChanges, saving, selected]);
+  }, [hasChanges, saving, selected, intl]);
 
   const handleClose = useCallback(() => {
     produceAppState((draft) => {

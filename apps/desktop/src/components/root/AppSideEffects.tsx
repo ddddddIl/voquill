@@ -629,7 +629,9 @@ export const AppSideEffects = () => {
     ctrl: true,
     callback: () => {
       if (getIsDevMode()) {
-        showSnackbar("Refreshing application...");
+        showSnackbar(
+          intl.formatMessage({ defaultMessage: "Refreshing application..." }),
+        );
         window.location.href = "/welcome";
       }
     },

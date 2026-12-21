@@ -6,12 +6,13 @@ import {
   DialogTitle,
   Typography,
 } from "@mui/material";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { showErrorSnackbar } from "../../actions/app.actions";
 import { getAuthRepo } from "../../repos";
 import { getAppState, produceAppState, useAppStore } from "../../store";
 
 export const ChangePasswordDialog = () => {
+  const intl = useIntl();
   const open = useAppStore((state) => state.settings.changePasswordDialogOpen);
   const userEmail = useAppStore((state) => state.auth?.email);
 
@@ -25,7 +26,9 @@ export const ChangePasswordDialog = () => {
     const state = getAppState();
     const userEmail = state.auth?.email;
     if (!userEmail) {
-      showErrorSnackbar("No user email found");
+      showErrorSnackbar(
+        intl.formatMessage({ defaultMessage: "No user email found" }),
+      );
       return;
     }
 
@@ -35,7 +38,12 @@ export const ChangePasswordDialog = () => {
         draft.settings.changePasswordDialogOpen = false;
       });
     } catch (error) {
-      showErrorSnackbar(`Error sending password reset email: ${error}`);
+      showErrorSnackbar(
+        intl.formatMessage(
+          { defaultMessage: "Error sending password reset email: {error}" },
+          { error: String(error) },
+        ),
+      );
     }
   };
 

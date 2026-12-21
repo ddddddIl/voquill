@@ -7,7 +7,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { OpenAICompatibleRepo } from "../../repos/ollama.repo";
 import { normalizeOpenAICompatibleBaseUrl } from "../../utils/openai-compatible.utils";
 
@@ -26,6 +26,7 @@ export const OpenAICompatibleModelPicker = ({
   onModelSelect,
   disabled = false,
 }: OpenAICompatibleModelPickerProps) => {
+  const intl = useIntl();
   const [models, setModels] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -108,7 +109,9 @@ export const OpenAICompatibleModelPicker = ({
               event.target.value ? String(event.target.value) : null,
             )
           }
-          placeholder="e.g., gpt-4o-mini"
+          placeholder={intl.formatMessage({
+            defaultMessage: "e.g., gpt-4o-mini",
+          })}
           size="small"
           fullWidth
           disabled={disabled}
@@ -137,7 +140,9 @@ export const OpenAICompatibleModelPicker = ({
         <TextField
           {...params}
           label={<FormattedMessage defaultMessage="Model" />}
-          placeholder="Select or type a model"
+          placeholder={intl.formatMessage({
+            defaultMessage: "Select or type a model",
+          })}
           slotProps={{
             inputLabel: { ...params.InputLabelProps, shrink: true },
           }}

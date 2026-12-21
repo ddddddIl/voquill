@@ -98,7 +98,9 @@ export const MultiDeviceDialog = () => {
       const firstReceiver =
         pairedDevices.find((device) => device.role === "receiver") ?? null;
       if (!firstReceiver) {
-        showErrorSnackbar("Pair a receiver first.");
+        showErrorSnackbar(
+          intl.formatMessage({ defaultMessage: "Pair a receiver first." }),
+        );
         return;
       }
       void setRemoteTargetDeviceId(firstReceiver.id);
@@ -143,11 +145,19 @@ export const MultiDeviceDialog = () => {
       raw !== "" &&
       (nextValue == null || !Number.isInteger(nextValue) || nextValue <= 0)
     ) {
-      showErrorSnackbar("Receiver port must be a positive integer.");
+      showErrorSnackbar(
+        intl.formatMessage({
+          defaultMessage: "Receiver port must be a positive integer.",
+        }),
+      );
       return;
     }
     if (nextValue === (remoteReceiverPort ?? null)) {
-      showSnackbar("Receiver port is already up to date.");
+      showSnackbar(
+        intl.formatMessage({
+          defaultMessage: "Receiver port is already up to date.",
+        }),
+      );
       return;
     }
     if (receiverBusy) {
@@ -161,11 +171,17 @@ export const MultiDeviceDialog = () => {
       if (receiverStatus?.enabled) {
         await stopRemoteReceiver();
         await startRemoteReceiver(nextValue);
-        showSnackbar("Receiver port updated and receiver restarted.", {
-          mode: "success",
-        });
+        showSnackbar(
+          intl.formatMessage({
+            defaultMessage: "Receiver port updated and receiver restarted.",
+          }),
+          { mode: "success" },
+        );
       } else {
-        showSnackbar("Receiver port saved.", { mode: "success" });
+        showSnackbar(
+          intl.formatMessage({ defaultMessage: "Receiver port saved." }),
+          { mode: "success" },
+        );
       }
     } catch (error) {
       showErrorSnackbar(error);
@@ -222,8 +238,14 @@ export const MultiDeviceDialog = () => {
     if (!name || !deviceId || !secret || (requiresAddress && !address)) {
       showErrorSnackbar(
         requiresAddress
-          ? "Name, device ID, receiver address, and shared secret are required."
-          : "Name, device ID, and shared secret are required.",
+          ? intl.formatMessage({
+              defaultMessage:
+                "Name, device ID, receiver address, and shared secret are required.",
+            })
+          : intl.formatMessage({
+              defaultMessage:
+                "Name, device ID, and shared secret are required.",
+            }),
       );
       return;
     }
@@ -249,7 +271,11 @@ export const MultiDeviceDialog = () => {
 
   const handleSendTest = async () => {
     if (!remoteTargetDeviceId) {
-      showErrorSnackbar("Select a paired receiver first.");
+      showErrorSnackbar(
+        intl.formatMessage({
+          defaultMessage: "Select a paired receiver first.",
+        }),
+      );
       return;
     }
     if (testBusy) {
@@ -274,14 +300,22 @@ export const MultiDeviceDialog = () => {
     const invite = buildRemotePairingInvite(receiverStatus);
     if (!invite) {
       showErrorSnackbar(
-        "Enable the multi-device receiver first so Voquill can generate an invite.",
+        intl.formatMessage({
+          defaultMessage:
+            "Enable the multi-device receiver first so Voquill can generate an invite.",
+        }),
       );
       return;
     }
 
     try {
       await navigator.clipboard.writeText(invite);
-      showSnackbar("Multi-device pairing invite copied.", { mode: "success" });
+      showSnackbar(
+        intl.formatMessage({
+          defaultMessage: "Multi-device pairing invite copied.",
+        }),
+        { mode: "success" },
+      );
     } catch (error) {
       showErrorSnackbar(error);
     }
@@ -295,7 +329,13 @@ export const MultiDeviceDialog = () => {
     setPairingBusy(true);
     try {
       const device = await pairWithRemoteInvite(inviteCodeDraft);
-      showSnackbar(`Paired with ${device.name}.`, { mode: "success" });
+      showSnackbar(
+        intl.formatMessage(
+          { defaultMessage: "Paired with {name}." },
+          { name: device.name },
+        ),
+        { mode: "success" },
+      );
       setImportDialogOpen(false);
       setInviteCodeDraft("");
     } catch (error) {
@@ -328,7 +368,9 @@ export const MultiDeviceDialog = () => {
         },
         {
           address: receiverStatus.listenAddress ?? "0.0.0.0",
-          port: receiverStatus.port ?? "unknown",
+          port:
+            receiverStatus.port ??
+            intl.formatMessage({ defaultMessage: "Unknown" }),
         },
       )
     : intl.formatMessage({
@@ -470,7 +512,9 @@ export const MultiDeviceDialog = () => {
                           values={{
                             address:
                               receiverStatus.listenAddress ?? "127.0.0.1",
-                            port: receiverStatus.port ?? "unknown",
+                            port:
+                              receiverStatus.port ??
+                              intl.formatMessage({ defaultMessage: "Unknown" }),
                           }}
                         />
                       </Typography>
@@ -529,7 +573,9 @@ export const MultiDeviceDialog = () => {
                           values={{
                             className:
                               receiverStatus.lastTargetClassName ??
-                              "unknown class",
+                              intl.formatMessage({
+                                defaultMessage: "unknown class",
+                              }),
                             title: receiverStatus.lastTargetTitle
                               ? ` (${receiverStatus.lastTargetTitle})`
                               : "",

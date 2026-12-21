@@ -14,7 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import { ChangeEvent, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { produceAppState, useAppStore } from "../../store";
 import {
   getIsAssistantModeEnabled,
@@ -25,6 +25,7 @@ import { AIAgentModeConfiguration } from "./AIAgentModeConfiguration";
 import { HotkeySetting } from "./HotkeySetting";
 
 export const AIAgentModeDialog = () => {
+  const intl = useIntl();
   const open = useAppStore((state) => state.settings.agentModeDialogOpen);
   const assistantModeEnabled = useAppStore(getIsAssistantModeEnabled);
   const powerModeEnabled = useAppStore(getIsPowerModeEnabled);
@@ -102,12 +103,16 @@ export const AIAgentModeDialog = () => {
       <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <FormattedMessage defaultMessage="Assistant mode" />
-          <Chip label="Beta" size="small" color="primary" />
+          <Chip
+            label={<FormattedMessage defaultMessage="Beta" />}
+            size="small"
+            color="primary"
+          />
           <IconButton
             onClick={handleClose}
             size="small"
             sx={{ ml: "auto" }}
-            aria-label="Close"
+            aria-label={intl.formatMessage({ defaultMessage: "Close" })}
           >
             <CloseIcon fontSize="small" />
           </IconButton>

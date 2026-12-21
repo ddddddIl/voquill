@@ -11,7 +11,13 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import {
   refreshLocalTranscriptionDevices,
   deleteLocalTranscriptionModel,
@@ -48,52 +54,65 @@ import { maybeArrayElements } from "./AIPostProcessingConfiguration";
 import { ApiKeyList } from "./ApiKeyList";
 import { VoquillCloudSetting } from "./VoquillCloudSetting";
 
+const modelHelperMessages = defineMessages({
+  tiny: { defaultMessage: "Fastest, lowest accuracy" },
+  base: { defaultMessage: "Great balance of speed and accuracy" },
+  small: { defaultMessage: "Recommended with GPU acceleration" },
+  medium: { defaultMessage: "Balanced quality and speed" },
+  turbo: { defaultMessage: "Fast large model, great accuracy" },
+  large: { defaultMessage: "Highest accuracy, requires GPU" },
+  hindi2hinglish: {
+    defaultMessage: "Hindi speech transcribed as Hinglish (Latin script)",
+  },
+});
+
 type ModelOption = {
   value: LocalWhisperModel;
   label: string;
-  helper: string;
+  helper: MessageDescriptor;
 };
 
 const MODEL_OPTIONS: ModelOption[] = [
   {
     value: "tiny",
     label: "Whisper Tiny (77 MB)",
-    helper: "Fastest, lowest accuracy",
+    helper: modelHelperMessages.tiny,
   },
   {
     value: "base",
     label: "Whisper Base (148 MB)",
-    helper: "Great balance of speed and accuracy",
+    helper: modelHelperMessages.base,
   },
   {
     value: "small",
     label: "Whisper Small (488 MB)",
-    helper: "Recommended with GPU acceleration",
+    helper: modelHelperMessages.small,
   },
   {
     value: "medium",
     label: "Whisper Medium (1.53 GB)",
-    helper: "Balanced quality and speed",
+    helper: modelHelperMessages.medium,
   },
   {
     value: "turbo",
     label: "Whisper Large v3 Turbo (1.6 GB)",
-    helper: "Fast large model, great accuracy",
+    helper: modelHelperMessages.turbo,
   },
   {
     value: "large",
     label: "Whisper Large v3 (3.1 GB)",
-    helper: "Highest accuracy, requires GPU",
+    helper: modelHelperMessages.large,
   },
   {
     value: "hindi2hinglish",
     label: "Whisper Hindi2Hinglish Apex (595 MB)",
-    helper: "Hindi speech transcribed as Hinglish (Latin script)",
+    helper: modelHelperMessages.hindi2hinglish,
   },
 ];
 
 const formatDownloadProgress = (
   snapshot: LocalSidecarDownloadSnapshot | undefined,
+  intl: IntlShape,
 ): string | null => {
   if (!snapshot) {
     return null;
@@ -106,7 +125,13 @@ const formatDownloadProgress = (
 
   const bytesPart =
     snapshot.totalBytes != null && snapshot.totalBytes > 0
-      ? `${formatSize(snapshot.bytesDownloaded)} of ${formatSize(snapshot.totalBytes)}`
+      ? intl.formatMessage(
+          { defaultMessage: "{downloaded} of {total}" },
+          {
+            downloaded: formatSize(snapshot.bytesDownloaded),
+            total: formatSize(snapshot.totalBytes),
+          },
+        )
       : snapshot.bytesDownloaded > 0
         ? formatSize(snapshot.bytesDownloaded)
         : null;
@@ -205,13 +230,17 @@ export const AITranscriptionConfiguration = ({
     (rawModelSize: string) => {
       const modelSize = normalizeLocalWhisperModel(rawModelSize);
       if (!isLocalTranscriptionModelSelectable(transcription, modelSize)) {
-        showErrorSnackbar("Download this model before selecting it.");
+        showErrorSnackbar(
+          intl.formatMessage({
+            defaultMessage: "Download this model before selecting it.",
+          }),
+        );
         return;
       }
 
       void setPreferredTranscriptionModelSize(modelSize);
     },
-    [transcription],
+    [transcription, intl],
   );
 
   const handleApiKeyChange = useCallback((id: string | null) => {
@@ -278,9 +307,12 @@ export const AITranscriptionConfiguration = ({
             ],
           ),
           { value: "api", label: "API" },
-          { value: "local", label: "Local" },
+          {
+            value: "local",
+            label: intl.formatMessage({ defaultMessage: "Local" }),
+          },
         ]}
-        ariaLabel="Processing mode"
+        ariaLabel={intl.formatMessage({ defaultMessage: "Processing mode" })}
       />
 
       {effectiveMode === "local" && (
@@ -368,7 +400,10 @@ export const AITranscriptionConfiguration = ({
                   transcription,
                   value,
                 );
-                const progressLabel = formatDownloadProgress(downloadSnapshot);
+                const progressLabel = formatDownloadProgress(
+                  downloadSnapshot,
+                  intl,
+                );
 
                 return (
                   <MenuItem key={value} value={value}>
@@ -389,7 +424,7 @@ export const AITranscriptionConfiguration = ({
                             color="text.secondary"
                             display="block"
                           >
-                            {helper}
+                            {intl.formatMessage(helper)}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             {selectable

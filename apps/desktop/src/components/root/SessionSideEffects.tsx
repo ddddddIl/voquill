@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from "firebase/database";
 import { useRef } from "react";
+import { getIntl } from "../../i18n/intl";
 import { showSnackbar } from "../../actions/app.actions";
 import { refreshRemoteReceiverStatus } from "../../actions/remote-receiver.actions";
 import { handleRemoteFinalTextReceived } from "../../actions/remote-transcript.actions";
@@ -92,7 +93,12 @@ export const SessionSideEffects = () => {
         mode: "text",
         createdAt: new Date().toISOString(),
       });
-      showSnackbar("Remote text inserted.", { mode: "success" });
+      showSnackbar(
+        getIntl().formatMessage({ defaultMessage: "Remote text inserted." }),
+        {
+          mode: "success",
+        },
+      );
     });
 
     sessionHandleRef.current = handle;

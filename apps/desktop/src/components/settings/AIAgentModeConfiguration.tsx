@@ -1,6 +1,6 @@
 import { Stack, Typography } from "@mui/material";
 import { useCallback } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   setPreferredAgentMode,
   setPreferredAgentModeApiKeyId,
@@ -23,6 +23,7 @@ type AIAgentModeConfigurationProps = {
 export const AIAgentModeConfiguration = ({
   hideCloudOption,
 }: AIAgentModeConfigurationProps) => {
+  const intl = useIntl();
   const agentMode = useAppStore((state) => state.settings.agentMode);
   const effectiveMode = useAppStore(getEffectiveAgentMode);
 
@@ -50,9 +51,12 @@ export const AIAgentModeConfiguration = ({
             ],
           ),
           { value: "api", label: "API" },
-          { value: "none", label: "Off" },
+          {
+            value: "none",
+            label: intl.formatMessage({ defaultMessage: "Off" }),
+          },
         ]}
-        ariaLabel="Assistant mode"
+        ariaLabel={intl.formatMessage({ defaultMessage: "Assistant mode" })}
       />
 
       {effectiveMode === "none" && (
