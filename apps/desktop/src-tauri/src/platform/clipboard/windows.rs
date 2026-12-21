@@ -563,6 +563,9 @@ fn prefer_restore_failure(
         Some(Err(SafePasteError::RestoreFailed(detail))) => {
             SafePasteError::RestoreFailed(format!("{detail}; {primary}"))
         }
+        Some(Err(err)) => {
+            SafePasteError::Unknown(format!("{primary}; clipboard owner thread failed: {err}"))
+        }
         _ => primary,
     }
 }
@@ -745,22 +748,27 @@ fn initialize_delayed_clipboard(
         })?;
         owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
         if exclude_from_history {
-            write_exclusion_markers().map_err(SafePasteError::WriteFailed)?;
+            if let Err(err) = write_exclusion_markers() {
+                owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
+                return Err(SafePasteError::WriteFailed(err));
+            }
             owned_sequence = Some(unsafe { GetClipboardSequenceNumber() });
         }
         Ok(owned_sequence.unwrap_or_else(|| unsafe { GetClipboardSequenceNumber() }))
     })();
     if result.is_err() && emptied {
-        let expected_sequence =
+        let mut expected_sequence =
             owned_sequence.unwrap_or_else(|| unsafe { GetClipboardSequenceNumber() });
-        match unsafe { restore_snapshot_once(snapshot, exclude_from_history, expected_sequence) } {
-            RestoreAttempt::Restored | RestoreAttempt::ClipboardModified => {}
-            RestoreAttempt::Failed {
-                error,
-                owned_sequence: failed_sequence,
-            } => {
-                let fallback_sequence = failed_sequence.unwrap_or(expected_sequence);
-                let detail = describe_restore_failure(&error, fallback_sequence);
+        match unsafe {
+            restore_snapshot_with_retry(
+                snapshot,
+                exclude_from_history,
+                &mut expected_sequence,
+                RESTORE_RETRY_ATTEMPTS,
+            )
+        } {
+            RestoreOutcome::Restored | RestoreOutcome::ClipboardModified => {}
+            RestoreOutcome::RestoreFailed(detail) => {
                 return Err(SafePasteError::RestoreFailed(detail));
             }
         }
@@ -1041,10 +1049,26 @@ unsafe fn restore_if_owned(attempts: usize) -> RestoreOutcome {
     let Some((snapshot, exclude_from_history, mut expected_sequence)) = taken else {
         return RestoreOutcome::Restored;
     };
+    let outcome = restore_snapshot_with_retry(
+        &snapshot,
+        exclude_from_history,
+        &mut expected_sequence,
+        attempts,
+    );
+    with_state_mut(|state| state.expected_seq = expected_sequence);
+    outcome
+}
+
+unsafe fn restore_snapshot_with_retry(
+    snapshot: &WindowsClipboardSnapshot,
+    exclude_from_history: bool,
+    expected_sequence: &mut u32,
+    attempts: usize,
+) -> RestoreOutcome {
     let total_attempts = attempts.max(1);
     let mut last_error = None;
     for attempt in 0..total_attempts {
-        match restore_snapshot_once(&snapshot, exclude_from_history, expected_sequence) {
+        match restore_snapshot_once(snapshot, exclude_from_history, *expected_sequence) {
             RestoreAttempt::Restored => return RestoreOutcome::Restored,
             RestoreAttempt::ClipboardModified => return RestoreOutcome::ClipboardModified,
             RestoreAttempt::Failed {
@@ -1052,8 +1076,7 @@ unsafe fn restore_if_owned(attempts: usize) -> RestoreOutcome {
                 owned_sequence,
             } => {
                 if let Some(sequence) = owned_sequence {
-                    expected_sequence = sequence;
-                    with_state_mut(|state| state.expected_seq = sequence);
+                    *expected_sequence = sequence;
                 }
                 last_error = Some(error);
                 if attempt + 1 < total_attempts {
@@ -1065,7 +1088,7 @@ unsafe fn restore_if_owned(attempts: usize) -> RestoreOutcome {
     let error = last_error.unwrap_or_else(|| {
         SafePasteError::RestoreFailed("unknown clipboard restore error".to_string())
     });
-    RestoreOutcome::RestoreFailed(describe_restore_failure(&error, expected_sequence))
+    RestoreOutcome::RestoreFailed(describe_restore_failure(&error, *expected_sequence))
 }
 
 unsafe fn restore_snapshot_once(
@@ -1316,5 +1339,41 @@ mod tests {
         assert!(is_exclusion_marker_format(0xC002, &markers));
         assert!(!is_exclusion_marker_format(0xC004, &markers));
         assert!(!is_exclusion_marker_format(0, &[0, 0, 0]));
+    }
+
+    #[test]
+    fn prefers_worker_restore_failure_over_primary() {
+        let worker = Some(Err(SafePasteError::RestoreFailed("disk full".to_string())));
+        assert_eq!(
+            prefer_restore_failure(SafePasteError::PasteKeystrokeFailed, &worker),
+            SafePasteError::RestoreFailed(format!(
+                "disk full; {}",
+                SafePasteError::PasteKeystrokeFailed
+            ))
+        );
+    }
+
+    #[test]
+    fn keeps_primary_when_worker_succeeds_or_is_missing() {
+        let primary = SafePasteError::PasteKeystrokeFailed;
+        assert_eq!(
+            prefer_restore_failure(primary.clone(), &Some(Ok(()))),
+            primary
+        );
+        assert_eq!(prefer_restore_failure(primary.clone(), &None), primary);
+    }
+
+    #[test]
+    fn appends_other_worker_errors_to_primary() {
+        let primary = SafePasteError::Unknown("signal failed".to_string());
+        let worker = Some(Err(SafePasteError::WriteFailed("write boom".to_string())));
+        let result = prefer_restore_failure(primary, &worker);
+        match result {
+            SafePasteError::Unknown(message) => {
+                assert!(message.contains("signal failed"));
+                assert!(message.contains("write boom"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 }
