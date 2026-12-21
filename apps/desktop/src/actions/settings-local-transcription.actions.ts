@@ -1,3 +1,4 @@
+import { getIntl } from "../i18n/intl";
 import type { AppState } from "../state/app.state";
 import { CPU_DEVICE_VALUE } from "../types/ai.types";
 import {
@@ -78,7 +79,12 @@ export const refreshLocalTranscriptionDevices = async ({
     });
 
     if (showErrors) {
-      showErrorSnackbar(`Unable to load local devices: ${error}`);
+      showErrorSnackbar(
+        getIntl().formatMessage(
+          { defaultMessage: "Unable to load local devices: {error}" },
+          { error: String(error) },
+        ),
+      );
     }
 
     return null;
@@ -128,7 +134,12 @@ export const refreshLocalTranscriptionModelStatuses = async ({
     });
 
     if (showErrors) {
-      showErrorSnackbar(`Unable to load local model status: ${error}`);
+      showErrorSnackbar(
+        getIntl().formatMessage(
+          { defaultMessage: "Unable to load local model status: {error}" },
+          { error: String(error) },
+        ),
+      );
     }
     return null;
   } finally {
@@ -169,7 +180,12 @@ export const downloadLocalTranscriptionModel = async (
     });
     await refreshLocalTranscriptionModelStatuses({ showErrors: false });
   } catch (error) {
-    showErrorSnackbar(`Unable to download '${model}' model: ${error}`);
+    showErrorSnackbar(
+      getIntl().formatMessage(
+        { defaultMessage: 'Unable to download "{model}" model: {error}' },
+        { model, error: String(error) },
+      ),
+    );
   } finally {
     produceAppState((draft) => {
       delete draft.settings.aiTranscription.localModelManagement.modelDownloads[
@@ -203,7 +219,12 @@ export const deleteLocalTranscriptionModel = async (
     await sidecarManager.deleteModel({ model, preferGpu });
     return await refreshLocalTranscriptionModelStatuses({ showErrors: false });
   } catch (error) {
-    showErrorSnackbar(`Unable to delete '${model}' model: ${error}`);
+    showErrorSnackbar(
+      getIntl().formatMessage(
+        { defaultMessage: 'Unable to delete "{model}" model: {error}' },
+        { model, error: String(error) },
+      ),
+    );
     return null;
   } finally {
     produceAppState((draft) => {

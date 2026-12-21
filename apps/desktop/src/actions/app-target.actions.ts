@@ -6,6 +6,7 @@ import {
   TypingNewlineMode,
 } from "@voquill/types";
 import { getRec } from "@voquill/utilities";
+import { getIntl } from "../i18n/intl";
 import { getAppTargetRepo, getStorageRepo } from "../repos";
 import { AppTargetUpsertParams } from "../repos/app-target.repo";
 import { getAppState, produceAppState } from "../store";
@@ -101,7 +102,11 @@ const updateAppTarget = (
   const run = async (): Promise<void> => {
     const existing = getAppState().appTargetById[id];
     if (!existing) {
-      showErrorSnackbar("App target is not registered.");
+      showErrorSnackbar(
+        getIntl().formatMessage({
+          defaultMessage: "App target is not registered.",
+        }),
+      );
       return;
     }
 
@@ -109,9 +114,7 @@ const updateAppTarget = (
       await upsertAppTarget(buildAppTargetParams(existing, overrides));
     } catch (error) {
       console.error(errorMessage, error);
-      showErrorSnackbar(
-        error instanceof Error ? error.message : `${errorMessage}.`,
-      );
+      showErrorSnackbar(error instanceof Error ? error.message : errorMessage);
     }
   };
 
@@ -124,47 +127,83 @@ export const setAppTargetTone = (
   id: string,
   toneId: string | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target tone", { toneId });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target tone.",
+    }),
+    { toneId },
+  );
 
 export const setAppTargetPasteKeybind = (
   id: string,
   pasteKeybind: string | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target paste keybind", {
-    pasteKeybind,
-  });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target paste keybind.",
+    }),
+    {
+      pasteKeybind,
+    },
+  );
 
 export const setAppTargetInsertionMethod = (
   id: string,
   insertionMethod: InsertionMethod | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target insertion method", {
-    insertionMethod,
-  });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target insertion method.",
+    }),
+    {
+      insertionMethod,
+    },
+  );
 
 export const setAppTargetTypingNewlineMode = (
   id: string,
   typingNewlineMode: TypingNewlineMode | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target typing newline mode", {
-    typingNewlineMode,
-  });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target typing newline mode.",
+    }),
+    {
+      typingNewlineMode,
+    },
+  );
 
 export const setAppTargetClipboardExcludeHistory = (
   id: string,
   clipboardExcludeHistory: boolean | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target clipboard history setting", {
-    clipboardExcludeHistory,
-  });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target clipboard history setting.",
+    }),
+    {
+      clipboardExcludeHistory,
+    },
+  );
 
 export const setAppTargetTypingSpeed = (
   id: string,
   typingSpeedMs: number | null,
 ): Promise<void> =>
-  updateAppTarget(id, "Failed to update app target typing speed", {
-    typingSpeedMs,
-  });
+  updateAppTarget(
+    id,
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update app target typing speed.",
+    }),
+    {
+      typingSpeedMs,
+    },
+  );
 
 type CurrentAppInfoResponse = {
   appName: string;

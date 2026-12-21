@@ -1,4 +1,5 @@
 import type { AppTarget } from "@voquill/types";
+import { getIntl } from "../i18n/intl";
 import type { RecordingMode } from "../state/app.state";
 import type { BaseStrategy } from "../strategies/base.strategy";
 import type { TextFieldInfo } from "../types/accessibility.types";
@@ -224,7 +225,11 @@ export class DictationRunner {
     if (!stopped.audio) {
       return {
         shouldContinue: false,
-        notice: { body: "No audio data received" },
+        notice: {
+          body: getIntl().formatMessage({
+            defaultMessage: "No audio data received",
+          }),
+        },
       };
     }
 

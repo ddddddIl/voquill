@@ -153,7 +153,11 @@ export const dismissUpdateDialog = (duration = THREE_DAYS_MS): void => {
 const installViaPkgInstaller = async (): Promise<boolean> => {
   const { manualInstallerUrl } = getAppState().updater;
   if (!manualInstallerUrl) {
-    showErrorSnackbar("No installer package available for this version.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "No installer package available for this version.",
+      }),
+    );
     return false;
   }
 
@@ -178,7 +182,11 @@ const installViaPkgInstaller = async (): Promise<boolean> => {
       draft.updater.downloadedBytes = null;
       draft.updater.totalBytes = null;
     });
-    showErrorSnackbar("Failed to download the installer. Please try again.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "Failed to download the installer. Please try again.",
+      }),
+    );
     return false;
   }
 
@@ -253,7 +261,11 @@ const installViaBuiltInUpdater = async (): Promise<boolean> => {
       draft.updater.downloadedBytes = null;
       draft.updater.totalBytes = null;
     });
-    showErrorSnackbar("Failed to install update. Please try again.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "Failed to install update. Please try again.",
+      }),
+    );
     return false;
   }
 

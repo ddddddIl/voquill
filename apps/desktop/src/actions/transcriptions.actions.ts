@@ -1,5 +1,6 @@
 import { Transcription } from "@voquill/types";
 import { countWords, getRec } from "@voquill/utilities";
+import { getIntl } from "../i18n/intl";
 import { getTranscriptionRepo } from "../repos";
 import { getAppState, produceAppState } from "../store";
 import {
@@ -84,7 +85,9 @@ const runRetranscribe = async ({
   const transcription = getRec(state.transcriptionById, transcriptionId);
 
   if (!transcription) {
-    throw new Error("Transcription not found.");
+    throw new Error(
+      getIntl().formatMessage({ defaultMessage: "Transcription not found." }),
+    );
   }
 
   const repo = getTranscriptionRepo();
@@ -126,7 +129,11 @@ const runRetranscribe = async ({
   };
 
   if (!finalTranscript) {
-    throw new Error("Retranscription produced no text.");
+    throw new Error(
+      getIntl().formatMessage({
+        defaultMessage: "Retranscription produced no text.",
+      }),
+    );
   }
 
   const updatedPayload: Transcription = {

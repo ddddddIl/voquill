@@ -136,7 +136,9 @@ export const createDefaultPreferences = (): UserPreferences => ({
 
 export const updateUserPreferences = (
   updateCallback: (preferences: UserPreferences) => void,
-  saveErrorMessage = "Failed to save AI preferences. Please try again.",
+  saveErrorMessage = getIntl().formatMessage({
+    defaultMessage: "Failed to save AI preferences. Please try again.",
+  }),
 ): Promise<void> => {
   const run = async (): Promise<void> => {
     const state = getAppState();
@@ -320,8 +322,12 @@ export const recordStreak = async (): Promise<void> => {
       u.streak = newStreak;
       u.streakRecordedAt = today;
     },
-    "Unable to update streak. User not found.",
-    "Failed to update streak. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update streak. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update streak. Please try again.",
+    }),
   );
 
   const info = getStreakInfo(newStreak);
@@ -354,8 +360,12 @@ export const addWordsToCurrentUser = async (
       user.wordsThisMonth += wordCount;
       user.wordsTotal += wordCount;
     },
-    "Unable to update usage. User not found.",
-    "Failed to update usage metrics. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update usage. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update usage metrics. Please try again.",
+    }),
   );
 };
 
@@ -432,9 +442,14 @@ export const setPreferredMicrophone = async (
   const trimmed = preferredMicrophone?.trim() ?? null;
   const normalized = trimmed && trimmed.length > 0 ? trimmed : null;
 
-  await updateUserPreferences((preferences) => {
-    preferences.preferredMicrophone = normalized;
-  }, "Failed to save microphone preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.preferredMicrophone = normalized;
+    },
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save microphone preference. Please try again.",
+    }),
+  );
 };
 
 export const migratePreferredMicrophoneToPreferences =
@@ -451,17 +466,27 @@ export const migratePreferredMicrophoneToPreferences =
 
     const microphoneToMigrate = user.preferredMicrophone ?? null;
     if (microphoneToMigrate) {
-      await updateUserPreferences((preferences) => {
-        preferences.preferredMicrophone = microphoneToMigrate;
-      }, "Failed to migrate microphone preference.");
+      await updateUserPreferences(
+        (preferences) => {
+          preferences.preferredMicrophone = microphoneToMigrate;
+        },
+        getIntl().formatMessage({
+          defaultMessage: "Failed to migrate microphone preference.",
+        }),
+      );
     }
 
     await updateUser(
       (u) => {
         u.hasMigratedPreferredMicrophone = true;
       },
-      "Unable to mark microphone as migrated. User not found.",
-      "Failed to mark microphone as migrated.",
+      getIntl().formatMessage({
+        defaultMessage:
+          "Unable to mark microphone as migrated. User not found.",
+      }),
+      getIntl().formatMessage({
+        defaultMessage: "Failed to mark microphone as migrated.",
+      }),
     );
   };
 
@@ -472,17 +497,27 @@ export const setPreferredLanguage = async (
     (user) => {
       user.preferredLanguage = language;
     },
-    "Unable to update preferred language. User not found.",
-    "Failed to save preferred language. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update preferred language. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save preferred language. Please try again.",
+    }),
   );
 };
 
 export const setActiveDictationLanguage = async (
   language: string,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.activeDictationLanguage = language;
-  }, "Failed to save active dictation language. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.activeDictationLanguage = language;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save active dictation language. Please try again.",
+    }),
+  );
 };
 
 export const setInteractionChimeEnabled = async (enabled: boolean) => {
@@ -490,8 +525,13 @@ export const setInteractionChimeEnabled = async (enabled: boolean) => {
     (user) => {
       user.playInteractionChime = enabled;
     },
-    "Unable to update interaction chime. User not found.",
-    "Failed to save interaction chime preference. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update interaction chime. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save interaction chime preference. Please try again.",
+    }),
   );
 };
 
@@ -502,8 +542,12 @@ export const setUserName = async (name: string): Promise<void> => {
     (user) => {
       user.name = normalized;
     },
-    "Unable to update username. User not found.",
-    "Failed to save username. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update username. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save username. Please try again.",
+    }),
   );
 };
 
@@ -674,15 +718,26 @@ export const migrateLocalUserToCloud = async (): Promise<void> => {
 };
 
 export const setGotStartedAtNow = async (): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.gotStartedAt = Date.now();
-  }, "Failed to save got started timestamp. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.gotStartedAt = Date.now();
+    },
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save got started timestamp. Please try again.",
+    }),
+  );
 };
 
 export const clearGotStartedAt = async (): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.gotStartedAt = null;
-  }, "Failed to clear got started timestamp. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.gotStartedAt = null;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to clear got started timestamp. Please try again.",
+    }),
+  );
 };
 
 export const markFeatureSeen = (featureDate: string): void => {
@@ -692,98 +747,169 @@ export const markFeatureSeen = (featureDate: string): void => {
 };
 
 export const setIgnoreUpdateDialog = async (ignore: boolean): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.ignoreUpdateDialog = ignore;
-  }, "Failed to save update dialog preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.ignoreUpdateDialog = ignore;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save update dialog preference. Please try again.",
+    }),
+  );
 };
 
 export const setIncognitoModeEnabled = async (
   enabled: boolean,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.incognitoModeEnabled = enabled;
-    if (!enabled) {
-      // Reset to default when disabling for clarity.
-      preferences.incognitoModeIncludeInStats = false;
-    }
-  }, "Failed to save incognito mode preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.incognitoModeEnabled = enabled;
+      if (!enabled) {
+        // Reset to default when disabling for clarity.
+        preferences.incognitoModeIncludeInStats = false;
+      }
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save incognito mode preference. Please try again.",
+    }),
+  );
 };
 
 export const setIncognitoModeIncludeInStats = async (
   enabled: boolean,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.incognitoModeIncludeInStats = enabled;
-  }, "Failed to save incognito mode stats preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.incognitoModeIncludeInStats = enabled;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save incognito mode stats preference. Please try again.",
+    }),
+  );
 };
 
 export const setDictationPillVisibility = async (
   visibility: DictationPillVisibility,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.dictationPillVisibility = visibility;
-  }, "Failed to save dictation pill visibility preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.dictationPillVisibility = visibility;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save dictation pill visibility preference. Please try again.",
+    }),
+  );
 };
 
 export const setDictationLimitMinutes = async (
   minutes: number,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.dictationLimitMinutes = normalizeDictationLimitMinutes(minutes);
-  }, "Failed to save dictation limit preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.dictationLimitMinutes =
+        normalizeDictationLimitMinutes(minutes);
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save dictation limit preference. Please try again.",
+    }),
+  );
 };
 
 export const setRealtimeOutputEnabled = async (
   enabled: boolean,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.realtimeOutputEnabled = enabled;
-  }, "Failed to save real-time output preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.realtimeOutputEnabled = enabled;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save real-time output preference. Please try again.",
+    }),
+  );
 };
 
 export const setRemoteOutputEnabled = async (
   enabled: boolean,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.remoteOutputEnabled = enabled;
-  }, "Failed to save multi-device sender preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.remoteOutputEnabled = enabled;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save multi-device sender preference. Please try again.",
+    }),
+  );
 };
 
 export const setRemoteTargetDeviceId = async (
   deviceId: Nullable<string>,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.remoteTargetDeviceId = deviceId;
-    preferences.remoteOutputEnabled = Boolean(deviceId);
-  }, "Failed to save paired receiver selection. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.remoteTargetDeviceId = deviceId;
+      preferences.remoteOutputEnabled = Boolean(deviceId);
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save paired receiver selection. Please try again.",
+    }),
+  );
 };
 
 export const setRemoteReceiverPort = async (
   port: Nullable<number>,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.remoteReceiverPort = port;
-  }, "Failed to save remote receiver port. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.remoteReceiverPort = port;
+    },
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save remote receiver port. Please try again.",
+    }),
+  );
 };
 
 export const setRemoteReceiverAutoStart = async (
   enabled: boolean,
 ): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.remoteReceiverAutoStart = enabled;
-  }, "Failed to save receiver auto-start preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.remoteReceiverAutoStart = enabled;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save receiver auto-start preference. Please try again.",
+    }),
+  );
 };
 
 export const setMenuBarIconHidden = async (hidden: boolean): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.menuBarIconHidden = hidden;
-  }, "Failed to save menu bar icon preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.menuBarIconHidden = hidden;
+    },
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save menu bar icon preference. Please try again.",
+    }),
+  );
 };
 
 export const setDictationAudioDim = async (value: number): Promise<void> => {
-  await updateUserPreferences((preferences) => {
-    preferences.dictationAudioDim = Math.max(0, Math.min(1, value));
-  }, "Failed to save audio dim preference. Please try again.");
+  await updateUserPreferences(
+    (preferences) => {
+      preferences.dictationAudioDim = Math.max(0, Math.min(1, value));
+    },
+    getIntl().formatMessage({
+      defaultMessage: "Failed to save audio dim preference. Please try again.",
+    }),
+  );
 };
 
 export const setStylingMode = async (
@@ -793,8 +919,13 @@ export const setStylingMode = async (
     (user) => {
       user.stylingMode = mode;
     },
-    "Unable to set styling mode. User not found.",
-    "Failed to save styling mode preference. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to set styling mode. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to save styling mode preference. Please try again.",
+    }),
   );
 };
 
@@ -803,8 +934,12 @@ export const setActiveToneIds = async (toneIds: string[]): Promise<void> => {
     (user) => {
       user.activeToneIds = toneIds;
     },
-    "Unable to update active styles. User not found.",
-    "Failed to update active styles. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to update active styles. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to update active styles. Please try again.",
+    }),
   );
 };
 
@@ -813,8 +948,12 @@ export const setSelectedToneId = async (toneId: string): Promise<void> => {
     (user) => {
       user.selectedToneId = toneId;
     },
-    "Unable to select style. User not found.",
-    "Failed to select style. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to select style. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to select style. Please try again.",
+    }),
   );
   setLocalStorageValue("voquill:checklist-writing-style", true);
 };
@@ -828,8 +967,12 @@ export const activateAndSelectTone = async (toneId: string): Promise<void> => {
       }
       user.selectedToneId = toneId;
     },
-    "Unable to activate style. User not found.",
-    "Failed to activate style. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to activate style. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to activate style. Please try again.",
+    }),
   );
 };
 
@@ -839,8 +982,12 @@ export const deselectActiveTone = async (toneId: string): Promise<void> => {
       const current = user.activeToneIds ?? [];
       user.activeToneIds = current.filter((id) => id !== toneId);
     },
-    "Unable to deselect style. User not found.",
-    "Failed to deselect style. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to deselect style. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage: "Failed to deselect style. Please try again.",
+    }),
   );
 };
 
@@ -849,7 +996,12 @@ export const markUpgradeDialogSeen = async (): Promise<void> => {
     (user) => {
       user.shouldShowUpgradeDialog = false;
     },
-    "Unable to mark upgrade dialog as seen. User not found.",
-    "Failed to mark upgrade dialog as seen. Please try again.",
+    getIntl().formatMessage({
+      defaultMessage: "Unable to mark upgrade dialog as seen. User not found.",
+    }),
+    getIntl().formatMessage({
+      defaultMessage:
+        "Failed to mark upgrade dialog as seen. Please try again.",
+    }),
   );
 };

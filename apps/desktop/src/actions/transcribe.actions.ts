@@ -274,7 +274,13 @@ export const postProcessTranscript = async ({
           validationResult.error.message,
         );
         warnings.push(
-          `Post-processing response validation failed: ${validationResult.error.message}`,
+          getIntl().formatMessage(
+            {
+              defaultMessage:
+                "Post-processing response validation failed: {error}",
+            },
+            { error: validationResult.error.message },
+          ),
         );
       } else {
         processedTranscript = validationResult.data.result.trim();
@@ -286,7 +292,12 @@ export const postProcessTranscript = async ({
     } catch (e) {
       getLogger().error("Failed to parse post-processing response:", e);
       warnings.push(
-        `Failed to parse post-processing response: ${(e as Error).message}`,
+        getIntl().formatMessage(
+          {
+            defaultMessage: "Failed to parse post-processing response: {error}",
+          },
+          { error: (e as Error).message },
+        ),
       );
     }
 
@@ -355,7 +366,11 @@ export const storeTranscription = async (
 
   if (rate == null || Number.isNaN(rate)) {
     getLogger().error("Received audio payload without sample rate");
-    showErrorSnackbar("Recording missing sample rate. Please try again.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "Recording missing sample rate. Please try again.",
+      }),
+    );
     return { transcription: null, wordCount: 0 };
   }
 
@@ -453,7 +468,11 @@ export const storeTranscription = async (
       await getTranscriptionRepo().createTranscription(transcription);
   } catch (error) {
     console.error("Failed to store transcription", error);
-    showErrorSnackbar("Unable to save transcription. Please try again.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "Unable to save transcription. Please try again.",
+      }),
+    );
     return { transcription: null, wordCount: 0 };
   }
 
@@ -579,7 +598,8 @@ export const storeFailedTranscription = async (
     postProcessMetadata: {},
     warnings: dedup([
       ...result.warnings,
-      result.failureReason ?? "Transcription failed",
+      result.failureReason ??
+        getIntl().formatMessage({ defaultMessage: "Transcription failed" }),
     ]),
   });
   return transcription?.audio ? "saved" : "unsaved";

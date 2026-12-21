@@ -1,3 +1,4 @@
+import { getIntl } from "../i18n/intl";
 import { getHotkeyRepo } from "../repos";
 import { produceAppState } from "../store";
 import { registerHotkeys } from "../utils/app.utils";
@@ -22,6 +23,10 @@ export const loadHotkeys = async (): Promise<void> => {
     produceAppState((draft) => {
       draft.settings.hotkeysStatus = "error";
     });
-    showErrorSnackbar("Failed to load hotkeys. Please try again.");
+    showErrorSnackbar(
+      getIntl().formatMessage({
+        defaultMessage: "Failed to load hotkeys. Please try again.",
+      }),
+    );
   }
 };

@@ -18,7 +18,7 @@ import type {
   RemoteDeviceRole,
 } from "@voquill/types";
 import { ChangeEvent, useEffect, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { showErrorSnackbar, showSnackbar } from "../../actions/app.actions";
 import { sendRemoteTestOutput } from "../../actions/remote-output.actions";
 import {
@@ -47,6 +47,11 @@ import {
 import { produceAppState, useAppStore } from "../../store";
 import { getMyUserPreferences } from "../../utils/user.utils";
 import { SettingSection } from "../common/SettingSection";
+
+const messages = defineMessages({
+  unknown: { defaultMessage: "Unknown" },
+  unknownClass: { defaultMessage: "unknown class" },
+});
 
 export const MultiDeviceDialog = () => {
   const intl = useIntl();
@@ -368,9 +373,7 @@ export const MultiDeviceDialog = () => {
         },
         {
           address: receiverStatus.listenAddress ?? "0.0.0.0",
-          port:
-            receiverStatus.port ??
-            intl.formatMessage({ defaultMessage: "Unknown" }),
+          port: receiverStatus.port ?? intl.formatMessage(messages.unknown),
         },
       )
     : intl.formatMessage({
@@ -514,7 +517,7 @@ export const MultiDeviceDialog = () => {
                               receiverStatus.listenAddress ?? "127.0.0.1",
                             port:
                               receiverStatus.port ??
-                              intl.formatMessage({ defaultMessage: "Unknown" }),
+                              intl.formatMessage(messages.unknown),
                           }}
                         />
                       </Typography>
@@ -573,9 +576,7 @@ export const MultiDeviceDialog = () => {
                           values={{
                             className:
                               receiverStatus.lastTargetClassName ??
-                              intl.formatMessage({
-                                defaultMessage: "unknown class",
-                              }),
+                              intl.formatMessage(messages.unknownClass),
                             title: receiverStatus.lastTargetTitle
                               ? ` (${receiverStatus.lastTargetTitle})`
                               : "",
