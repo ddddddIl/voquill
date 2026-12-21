@@ -66,6 +66,7 @@ import {
   useNoteTranscriptCopyText,
 } from "../../hooks/note.hooks";
 import type { MeetingSystemAudio } from "../../repos/meeting-audio.repo";
+import type { AppState } from "../../state/app.state";
 import type { NoteView } from "../../state/notes.state";
 import { produceAppState, useAppStore } from "../../store";
 import { DICTATION_WORDS_EXCEEDED_ERROR_CODE } from "../../pipelines/local-note.pipeline";
@@ -441,9 +442,10 @@ const NoteProblem = ({
   return (
     <Alert severity={severity}>
       <AlertTitle>{description.title}</AlertTitle>
-      {description.body}{" "}
+      {description.body}
       {description.availableAt && (
         <>
+          {" "}
           <FormattedMessage
             defaultMessage="Available again {when}."
             values={{
@@ -452,11 +454,14 @@ const NoteProblem = ({
                 timeStyle: "short",
               }),
             }}
-          />{" "}
+          />
         </>
       )}
       {hasAudio && description.audioSafe && (
-        <FormattedMessage defaultMessage="Your recording is safe on this device." />
+        <>
+          {" "}
+          <FormattedMessage defaultMessage="Your recording is safe on this device." />
+        </>
       )}
       {hasActions && (
         <Stack
@@ -1090,20 +1095,25 @@ const NoteViews = ({
   );
 };
 
+const getShowUseVoquillCloudAction = (
+  state: AppState,
+  note: Note | null | undefined,
+): boolean =>
+  Boolean(
+    note &&
+    !getIsPureMode(state) &&
+    getCloudNotesUserId(state) &&
+    getLocalNoteTranscribesWithVoquill(state) &&
+    note.storage === "local" &&
+    note.error?.code === DICTATION_WORDS_EXCEEDED_ERROR_CODE,
+  );
+
 /** For a local note out of Voquill dictation words: process it as a cloud note instead. */
 const UseVoquillCloudAction = ({ note }: { note: Note }) => {
-  const isPureMode = useAppStore(getIsPureMode);
-  const available = useAppStore(
-    (state) =>
-      Boolean(getCloudNotesUserId(state)) &&
-      getLocalNoteTranscribesWithVoquill(state),
+  const visible = useAppStore((state) =>
+    getShowUseVoquillCloudAction(state, note),
   );
-  if (
-    isPureMode ||
-    note.storage !== "local" ||
-    note.error?.code !== DICTATION_WORDS_EXCEEDED_ERROR_CODE ||
-    !available
-  ) {
+  if (!visible) {
     return null;
   }
   return (
@@ -1134,6 +1144,9 @@ export default function NotePage() {
   const { noteId = "" } = useParams();
   const isPureMode = useAppStore(getIsPureMode);
   const note = useAppStore((state) => getDisplayNote(state, noteId));
+  const showUseVoquillCloudAction = useAppStore((state) =>
+    getShowUseVoquillCloudAction(state, note),
+  );
   const loaded = useAppStore((state) => state.notes.loaded);
   const generationAvailable = useAppStore((state) =>
     getNoteGenerationAvailableFor(state, noteId),
@@ -1322,7 +1335,11 @@ export default function NotePage() {
                 error={note.error}
                 hasAudio={note.source === "recording"}
                 onRetry={() => retryNote(note.id).catch(showErrorSnackbar)}
-                action={<UseVoquillCloudAction note={note} />}
+                action={
+                  showUseVoquillCloudAction ? (
+                    <UseVoquillCloudAction note={note} />
+                  ) : undefined
+                }
               />
             )}
             {isReady && note.error?.code === RECOVERED_AUDIO_ERROR_CODE && (
