@@ -346,35 +346,48 @@ pub fn set_tray_meeting_menu(_app: &tauri::AppHandle, menu: TrayMeetingMenu) -> 
     Ok(())
 }
 
+fn collect_first_error<E: std::fmt::Display>(
+    results: impl IntoIterator<Item = Result<(), E>>,
+) -> Result<(), String> {
+    let mut first_error = None;
+    for result in results {
+        if let Err(err) = result {
+            first_error.get_or_insert_with(|| err.to_string());
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
 pub fn set_tray_labels(_app: &tauri::AppHandle, labels: TrayMenuLabels) -> Result<(), String> {
     let items = TRAY_STATIC_ITEMS
         .get()
         .ok_or("Tray static items not initialized")?;
 
-    items
-        .open_dashboard
-        .set_text(labels.open_dashboard_label)
-        .map_err(|err| err.to_string())?;
-    items
-        .copy_last_transcript
-        .set_text(labels.copy_last_transcript_label)
-        .map_err(|err| err.to_string())?;
-    items
-        .register_current_app
-        .set_text(labels.register_current_app_label)
-        .map_err(|err| err.to_string())?;
-    items
-        .language
-        .set_text(labels.language_label)
-        .map_err(|err| err.to_string())?;
-    items
-        .install_update
-        .set_text(labels.install_update_label)
-        .map_err(|err| err.to_string())?;
-    items
-        .quit
-        .set_text(labels.quit_label)
-        .map_err(|err| err.to_string())?;
+    collect_first_error([
+        items.open_dashboard.set_text(labels.open_dashboard_label),
+        items
+            .copy_last_transcript
+            .set_text(labels.copy_last_transcript_label),
+        items
+            .register_current_app
+            .set_text(labels.register_current_app_label),
+        items.language.set_text(labels.language_label),
+        items.install_update.set_text(labels.install_update_label),
+        items.quit.set_text(labels.quit_label),
+    ])
+}
 
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::collect_first_error;
+
+    #[test]
+    fn continues_after_failures_and_returns_first_error() {
+        let mut applied = Vec::new();
+        let results = [Ok(()), Err("first"), Ok(()), Err("second")]
+            .into_iter()
+            .inspect(|result| applied.push(result.is_ok()));
+        assert_eq!(collect_first_error(results), Err("first".to_string()));
+        assert_eq!(applied, vec![true, false, true, false]);
+    }
 }

@@ -134,6 +134,9 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ~2.10.1
         version: 2.10.1
+      '@voquill/desktop-native-apis':
+        specifier: workspace:*
+        version: link:../../packages/desktop-native-apis
       '@voquill/desktop-utils':
         specifier: workspace:*
         version: link:../../packages/desktop-utils

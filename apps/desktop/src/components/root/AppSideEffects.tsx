@@ -1,5 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { commands } from "@voquill/desktop-native-apis";
 import {
   EnterpriseConfig,
   EnterpriseLicense,
@@ -738,9 +739,14 @@ export const AppSideEffects = () => {
     JSON.stringify(buildTrayLanguageMenuModel(state)),
   );
   useEffect(() => {
-    invoke("set_tray_language_menu", {
-      items: JSON.parse(trayLanguageMenuKey),
-    }).catch(console.error);
+    commands
+      .setTrayLanguageMenu(JSON.parse(trayLanguageMenuKey))
+      .then((result) => {
+        if (result.status === "error") {
+          console.error(result.error);
+        }
+      })
+      .catch(console.error);
   }, [trayLanguageMenuKey]);
 
   const trayLabels = useMemo(
