@@ -1,4 +1,10 @@
-import { User, UserPreferences } from "@voquill/types";
+import {
+  DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+  DEFAULT_INSERTION_METHOD,
+  DEFAULT_TYPING_NEWLINE_MODE,
+  User,
+  UserPreferences,
+} from "@voquill/types";
 import { detectLocale } from "../i18n/intl";
 import { getUserPreferencesRepo, getUserRepo } from "../repos";
 import {
@@ -200,7 +206,9 @@ export const submitOnboarding = async () => {
       dictationAudioDim: 1.0,
       pasteKeybind: null,
       menuBarIconHidden: false,
-      insertionMethod: null,
+      insertionMethod: DEFAULT_INSERTION_METHOD,
+      typingNewlineMode: DEFAULT_TYPING_NEWLINE_MODE,
+      clipboardExcludeHistory: DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
       typingSpeedMs: null,
     };
 

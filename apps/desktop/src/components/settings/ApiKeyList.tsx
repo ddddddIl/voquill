@@ -20,7 +20,7 @@ import {
 } from "@mui/material";
 import { API_KEY_PROVIDERS, type ApiKeyProvider } from "@voquill/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   createApiKey,
   deleteApiKey,
@@ -74,6 +74,7 @@ type AddApiKeyCardProps = {
 };
 
 const AddApiKeyCard = ({ onSave, onCancel, context }: AddApiKeyCardProps) => {
+  const intl = useIntl();
   const [name, setName] = useState("");
   const [provider, setProvider] = useState<SettingsApiKeyProvider>("groq");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
@@ -150,7 +151,7 @@ const AddApiKeyCard = ({ onSave, onCancel, context }: AddApiKeyCardProps) => {
         label={<FormattedMessage defaultMessage="Key name" />}
         value={name}
         onChange={(event) => setName(event.target.value)}
-        placeholder="e.g., My API Key"
+        placeholder={intl.formatMessage({ defaultMessage: "e.g., My API Key" })}
         size="small"
         fullWidth
         disabled={saving}
@@ -494,6 +495,7 @@ const GenericModelPicker = ({
   onModelChange: (model: string | null) => void;
   disabled: boolean;
 }) => {
+  const intl = useIntl();
   const [models, setModels] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -556,7 +558,9 @@ const GenericModelPicker = ({
           <TextField
             {...params}
             label={<FormattedMessage defaultMessage="Model" />}
-            placeholder="Select or type a model"
+            placeholder={intl.formatMessage({
+              defaultMessage: "Select or type a model",
+            })}
             slotProps={{
               input: {
                 ...params.InputProps,
@@ -715,6 +719,7 @@ export const ApiKeyList = ({
   onChange,
   context,
 }: ApiKeyListProps) => {
+  const intl = useIntl();
   const allApiKeys = useAppStore((state) => state.settings.apiKeys);
 
   const apiKeys = allApiKeys.filter((key) => {
@@ -789,19 +794,28 @@ export const ApiKeyList = ({
         const config = getProviderFormConfig(apiKey.provider, context);
         const success = await config.testIntegration(apiKey, context);
         if (success) {
-          showSnackbar("Integration successful", { mode: "success" });
+          showSnackbar(
+            intl.formatMessage({ defaultMessage: "Integration successful" }),
+            { mode: "success" },
+          );
         } else {
-          showErrorSnackbar("Integration failed. Provide a valid API key.");
+          showErrorSnackbar(
+            intl.formatMessage({
+              defaultMessage: "Integration failed. Provide a valid API key.",
+            }),
+          );
         }
       } catch (error) {
         showErrorSnackbar(
-          error instanceof Error ? error.message : "API key test failed.",
+          error instanceof Error
+            ? error.message
+            : intl.formatMessage({ defaultMessage: "API key test failed." }),
         );
       } finally {
         setTestingApiKeyId(null);
       }
     },
-    [context],
+    [context, intl],
   );
 
   const handleRequestDelete = useCallback((apiKey: SettingsApiKey) => {
@@ -823,14 +837,16 @@ export const ApiKeyList = ({
     setDeletingApiKeyId(apiKeyToDelete.id);
     try {
       await deleteApiKey(apiKeyToDelete.id);
-      showSnackbar("API key deleted", { mode: "success" });
+      showSnackbar(intl.formatMessage({ defaultMessage: "API key deleted" }), {
+        mode: "success",
+      });
       setApiKeyToDelete(null);
     } catch {
       // Errors are surfaced via deleteApiKey.
     } finally {
       setDeletingApiKeyId(null);
     }
-  }, [apiKeyToDelete, showSnackbar, deleteApiKey]);
+  }, [apiKeyToDelete, intl]);
 
   const handleRetryLoad = useCallback(() => {
     void loadApiKeys();
@@ -888,19 +904,28 @@ export const ApiKeyList = ({
         const config = getProviderFormConfig(merged.provider, context);
         const success = await config.testIntegration(merged, context);
         if (success) {
-          showSnackbar("Integration successful", { mode: "success" });
+          showSnackbar(
+            intl.formatMessage({ defaultMessage: "Integration successful" }),
+            { mode: "success" },
+          );
         } else {
-          showErrorSnackbar("Integration failed. Provide a valid API key.");
+          showErrorSnackbar(
+            intl.formatMessage({
+              defaultMessage: "Integration failed. Provide a valid API key.",
+            }),
+          );
         }
       } catch (error) {
         showErrorSnackbar(
-          error instanceof Error ? error.message : "API key test failed.",
+          error instanceof Error
+            ? error.message
+            : intl.formatMessage({ defaultMessage: "API key test failed." }),
         );
       } finally {
         setTestingApiKeyId(null);
       }
     },
-    [context],
+    [context, intl],
   );
 
   const loadingState = (
@@ -1025,7 +1050,8 @@ export const ApiKeyList = ({
               values={{
                 keyName: (
                   <Box component="span" fontWeight={600}>
-                    {apiKeyToDelete?.name ?? "this API key"}
+                    {apiKeyToDelete?.name ??
+                      intl.formatMessage({ defaultMessage: "this API key" })}
                   </Box>
                 ),
               }}

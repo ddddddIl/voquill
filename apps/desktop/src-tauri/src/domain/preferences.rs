@@ -82,6 +82,14 @@ pub struct UserPreferences {
     pub insertion_method: Option<String>,
     #[serde(default)]
     pub typing_speed_ms: Option<i64>,
+    #[serde(default)]
+    pub typing_newline_mode: Option<String>,
+    #[serde(default = "default_clipboard_exclude_history")]
+    pub clipboard_exclude_history: bool,
+}
+
+fn default_clipboard_exclude_history() -> bool {
+    true
 }
 
 fn default_dictation_pill_visibility() -> String {

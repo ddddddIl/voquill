@@ -13,12 +13,13 @@ import {
   Typography,
 } from "@mui/material";
 import { useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { produceAppState, useAppStore } from "../../store";
 
 const CONFIRMATION_PHRASE = "clear";
 
 export const ClearLocalDataDialog = () => {
+  const intl = useIntl();
   const open = useAppStore((state) => state.settings.clearLocalDataDialogOpen);
   const [confirmationValue, setConfirmationValue] = useState("");
   const [isClearing, setIsClearing] = useState(false);
@@ -52,7 +53,11 @@ export const ClearLocalDataDialog = () => {
     } catch (error) {
       console.error("Failed to clear local data", error);
       const message =
-        error instanceof Error ? error.message : "Failed to clear local data.";
+        error instanceof Error
+          ? error.message
+          : intl.formatMessage({
+              defaultMessage: "Failed to clear local data.",
+            });
       setErrorMessage(message);
       setIsClearing(false);
     }

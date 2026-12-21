@@ -1,6 +1,6 @@
 import { Stack, Typography } from "@mui/material";
 import { useCallback } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   setPreferredPostProcessingApiKeyId,
   setPreferredPostProcessingMode,
@@ -28,6 +28,7 @@ export function maybeArrayElements<T>(visible: boolean, values: T[]): T[] {
 export const AIPostProcessingConfiguration = ({
   hideCloudOption,
 }: AIPostProcessingConfigurationProps) => {
+  const intl = useIntl();
   const postProcessing = useAppStore(
     (state) => state.settings.aiPostProcessing,
   );
@@ -62,9 +63,14 @@ export const AIPostProcessingConfiguration = ({
             ],
           ),
           { value: "api", label: "API" },
-          { value: "none", label: "Off" },
+          {
+            value: "none",
+            label: intl.formatMessage({ defaultMessage: "Off" }),
+          },
         ]}
-        ariaLabel="Post-processing mode"
+        ariaLabel={intl.formatMessage({
+          defaultMessage: "Post-processing mode",
+        })}
       />
 
       {effectiveMode === "none" && (

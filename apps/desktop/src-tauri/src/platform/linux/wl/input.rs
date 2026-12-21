@@ -1,3 +1,4 @@
+use crate::platform::linux::input::{normalize_newlines, TypingNewlineMode};
 use crate::platform::paste_keybind::{parse_paste_keystroke, PasteKeystroke};
 use std::process::Command;
 use std::sync::Mutex;
@@ -123,7 +124,7 @@ pub fn wtype_key(modifiers: &[&str], key: &str) -> Result<(), String> {
 
 // --- Simulate paste/copy keystrokes ---
 
-fn simulate_paste_keystroke(style: PasteKeystroke) -> Result<(), String> {
+pub(crate) fn simulate_paste_keystroke(style: PasteKeystroke) -> Result<(), String> {
     if ydotool_available() {
         log::info!("Using ydotool for paste keystroke ({style:?})");
         return ydotool_paste(style);
@@ -146,15 +147,50 @@ pub(crate) fn simulate_copy_keystroke() -> Result<(), String> {
 
 // --- Public API ---
 
-pub fn type_text_into_focused_field(
+fn ydotool_type(text: &str) -> Result<(), String> {
+    let output = Command::new("ydotool")
+        .arg("type")
+        .arg(text)
+        .output()
+        .map_err(|err| format!("ydotool type failed: {err}"))?;
+
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!(
+            "ydotool type exited with non-zero status: {stderr}"
+        ))
+    }
+}
+
+fn ydotool_newline(mode: TypingNewlineMode) -> Result<(), String> {
+    let (v1_args, legacy_combo) = match mode {
+        TypingNewlineMode::Enter => (&["28:1", "28:0"][..], "enter"),
+        TypingNewlineMode::ShiftEnter => (&["42:1", "28:1", "28:0", "42:0"][..], "shift+enter"),
+        TypingNewlineMode::CtrlEnter => (&["29:1", "28:1", "28:0", "29:0"][..], "ctrl+enter"),
+        TypingNewlineMode::AltEnter => (&["56:1", "28:1", "28:0", "56:0"][..], "alt+enter"),
+        TypingNewlineMode::Space => return Err("space is not a newline key".into()),
+    };
+
+    if is_ydotool_v1() {
+        ydotool_key(v1_args)
+    } else {
+        ydotool_key(&[legacy_combo])
+    }
+}
+
+pub fn type_text_into_focused_field_with_newline(
     text: &str,
     delay_ms: u64,
     cancel_flag: &std::sync::atomic::AtomicBool,
+    newline_mode: TypingNewlineMode,
 ) -> Result<(), String> {
     if text.trim().is_empty() {
         return Ok(());
     }
 
+    let text = normalize_newlines(text);
     log::info!(
         "attempting to type text ({} chars) with {}ms delay",
         text.chars().count(),
@@ -168,18 +204,13 @@ pub fn type_text_into_focused_field(
                 return Err("Typing cancelled".into());
             }
 
-            let c_str = c.to_string();
-            let output = Command::new("ydotool")
-                .arg("type")
-                .arg(&c_str)
-                .output()
-                .map_err(|err| format!("ydotool type failed: {err}"))?;
-
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(format!(
-                    "ydotool type exited with non-zero status: {stderr}"
-                ));
+            if c == '\n' {
+                match newline_mode {
+                    TypingNewlineMode::Space => ydotool_type(" ")?,
+                    mode => ydotool_newline(mode)?,
+                }
+            } else {
+                ydotool_type(&c.to_string())?;
             }
 
             if delay_ms > 0 {
@@ -200,10 +231,7 @@ pub fn paste_text(
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
 ) -> Result<(), String> {
-    paste_via_clipboard(text, keybind, skip_clipboard_restore).or_else(|err| {
-        log::warn!("Wayland paste via keystroke failed ({err}), leaving text on clipboard");
-        clipboard_set(text)
-    })
+    paste_via_clipboard(text, keybind, skip_clipboard_restore)
 }
 
 fn paste_via_clipboard(

@@ -139,6 +139,8 @@ pub mod app_info;
 
 pub mod audio;
 
+pub mod clipboard;
+
 pub mod paste_keybind;
 
 pub mod system_audio;

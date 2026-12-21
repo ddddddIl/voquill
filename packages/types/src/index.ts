@@ -18,6 +18,7 @@ export * from "./member.types";
 export * from "./metrics.types";
 export * from "./note.types";
 export * from "./openrouter.types";
+export * from "./output-policy.types";
 export * from "./preferences.types";
 export * from "./remote.types";
 export * from "./stt-provider.types";

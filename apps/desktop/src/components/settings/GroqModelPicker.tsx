@@ -8,7 +8,7 @@ import {
 } from "@mui/material";
 import { fetch } from "@tauri-apps/plugin-http";
 import { useCallback, useEffect, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 
 const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 
@@ -25,6 +25,7 @@ export const GroqModelPicker = ({
   onModelSelect,
   disabled = false,
 }: GroqModelPickerProps) => {
+  const intl = useIntl();
   const [models, setModels] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -120,7 +121,9 @@ export const GroqModelPicker = ({
         <TextField
           {...params}
           label={<FormattedMessage defaultMessage="Model" />}
-          placeholder="Select or type a model"
+          placeholder={intl.formatMessage({
+            defaultMessage: "Select or type a model",
+          })}
           slotProps={{
             inputLabel: { ...params.InputLabelProps, shrink: true },
           }}

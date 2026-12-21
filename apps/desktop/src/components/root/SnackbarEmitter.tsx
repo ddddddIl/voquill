@@ -1,9 +1,11 @@
 import CloseIcon from "@mui/icons-material/Close";
 import { IconButton, Snackbar, useTheme } from "@mui/material";
 import { useEffect, useState } from "react";
+import { useIntl } from "react-intl";
 import { useAppStore } from "../../store";
 
 export const SnackbarEmitter = () => {
+  const intl = useIntl();
   const snackbarCounter = useAppStore((state) => state.snackbarCounter);
   const snackbarMessage = useAppStore((state) => state.snackbarMessage);
   const snackbarDuration = useAppStore((state) => state.snackbarDuration);
@@ -49,7 +51,7 @@ export const SnackbarEmitter = () => {
       action={
         <IconButton
           size="small"
-          aria-label="close"
+          aria-label={intl.formatMessage({ defaultMessage: "Close" })}
           color="inherit"
           onClick={() => setOpen(false)}
         >

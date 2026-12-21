@@ -256,9 +256,33 @@ async paste(text: string, keybind: string | null, skipClipboardRestore: boolean 
     else return { status: "error", error: e  as any };
 }
 },
-async simulateType(text: string, delayMs: number) : Promise<Result<null, string>> {
+async safePasteText(text: string, keybind: string | null, excludeFromHistory: boolean | null) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("simulate_type", { text, delayMs }) };
+    return { status: "ok", data: await TAURI_INVOKE("safe_paste_text", { text, keybind, excludeFromHistory }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async pasteAndKeepText(text: string, keybind: string | null, excludeFromHistory: boolean | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("paste_and_keep_text", { text, keybind, excludeFromHistory }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async insertViaAccessibility(text: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("insert_via_accessibility", { text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async simulateType(text: string, delayMs: number | null, newlineMode: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("simulate_type", { text, delayMs, newlineMode }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -272,13 +296,16 @@ async cancelTyping() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async copyToClipboard(text: string) : Promise<Result<null, string>> {
+async copyToClipboard(text: string, excludeFromHistory: boolean | null) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("copy_to_clipboard", { text }) };
+    return { status: "ok", data: await TAURI_INVOKE("copy_to_clipboard", { text, excludeFromHistory }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async getInputCapabilities() : Promise<InputCapabilities> {
+    return await TAURI_INVOKE("get_input_capabilities");
 },
 async transcriptionCreate(transcription: Transcription) : Promise<Result<Transcription, string>> {
     try {
@@ -434,6 +461,14 @@ async setTrayTitle(title: string | null) : Promise<Result<null, string>> {
 async setMenuIcon(variant: MenuIconVariant, updateAvailable: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_menu_icon", { variant, updateAvailable }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setTrayLabels(labels: TrayMenuLabels) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_tray_labels", { labels }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1200,8 +1235,8 @@ bundleId?: string | null }
  * matching `window_title` against the title recorded with the binding.
  */
 export type AppProcessMatch = { pid: number; exePath: string | null; appName: string | null; windowTitle: string | null }
-export type AppTarget = { id: string; name: string; createdAt: string; toneId: string | null; iconPath: string | null; pasteKeybind?: string | null; insertionMethod?: string | null; typingSpeedMs?: number | null }
-export type AppTargetUpsertArgs = { id: string; name: string; toneId?: string | null; iconPath?: string | null; pasteKeybind?: string | null; insertionMethod?: string | null; typingSpeedMs?: number | null }
+export type AppTarget = { id: string; name: string; createdAt: string; toneId: string | null; iconPath: string | null; pasteKeybind?: string | null; insertionMethod?: string | null; typingSpeedMs?: number | null; typingNewlineMode?: string | null; clipboardExcludeHistory?: boolean | null }
+export type AppTargetUpsertArgs = { id: string; name: string; toneId?: string | null; iconPath?: string | null; pasteKeybind?: string | null; insertionMethod?: string | null; typingSpeedMs?: number | null; typingNewlineMode?: string | null; clipboardExcludeHistory?: boolean | null }
 export type AudioClip = "start_recording_clip" | "stop_recording_clip" | "alert_linux_clip" | "alert_macos_clip" | "alert_windows_10_clip" | "alert_windows_11_clip"
 export type CalendarAccountView = { id: string; provider: string; email: string | null; createdAt: number; linkedCalendarIds: string[] }
 /**
@@ -1261,6 +1296,7 @@ export type GoogleAuthEventPayload = { idToken: string; accessToken: string; ref
 export type GoogleUserInfo = { sub: string; email: string | null; name: string | null; picture: string | null }
 export type GpuAdapterInfo = { name: string; vendor: number; device: number; deviceType: string; backend: string }
 export type Hotkey = { id: string; actionName: string; keys: string[] }
+export type InputCapabilities = { supportsAccessibilityInsert: boolean; supportsSafePaste: boolean; platform: string }
 export type InputDeviceDescriptor = { label: string; is_default: boolean; caution: boolean }
 /**
  * Canonical string identifier for a JAB element at one level of the tree.
@@ -1364,7 +1400,7 @@ export type PairedRemoteDevice = { id: string; name: string; platform: string; r
 export type PairedRemoteDeviceDeleteArgs = { id: string }
 export type PairedRemoteDeviceUpsertArgs = { id: string; name: string; platform: string; role: string; sharedSecret: string; pairedAt: string; lastSeenAt?: string | null; lastKnownAddress?: string | null; trusted?: boolean }
 export type PasteKeybindSupport = "disabled" | "per-app" | "global"
-export type PasteOutcome = "pasted" | "copied_to_clipboard"
+export type PasteOutcome = "pasted"
 export type PasteTargetState = "editable" | "not_editable" | "unknown"
 export type PermissionKind = "microphone" | "accessibility"
 export type PermissionState = "authorized" | "denied" | "restricted" | "not-determined"
@@ -1437,6 +1473,7 @@ export type TranscriptionAudioSnapshot = { filePath: string; durationMs: number 
  * set. The status line is always disabled.
  */
 export type TrayMeetingMenu = { startLabel: string | null; statusLabel: string | null; stopLabel: string | null }
+export type TrayMenuLabels = { openDashboardLabel: string; copyLastTranscriptLabel: string; registerCurrentAppLabel: string; languageLabel: string; installUpdateLabel: string; quitLabel: string }
 export type UnreferencedMeetingAudio = { noteId: string; segmentId: string; audioPath: string; durationMs: number; 
 /**
  * A note with this id exists (for any account).
@@ -1465,7 +1502,7 @@ export type UploadOutcomeKind =
  */
 "rejected" | "cancelled"
 export type User = { id: string; name: string; bio: string; company?: string | null; title?: string | null; onboarded: boolean; preferredMicrophone?: string | null; preferredLanguage?: string | null; wordsThisMonth?: number; wordsThisMonthMonth?: string | null; wordsTotal?: number; playInteractionChime?: boolean; hasFinishedTutorial?: boolean; hasMigratedPreferredMicrophone?: boolean; cohort?: string | null; stylingMode?: string | null; selectedToneId?: string | null; activeToneIds?: string | null; streak?: number | null; streakRecordedAt?: string | null; referralSource?: string | null }
-export type UserPreferences = { userId: string; transcriptionMode?: string | null; transcriptionApiKeyId?: string | null; transcriptionDevice?: string | null; transcriptionModelSize?: string | null; postProcessingMode?: string | null; postProcessingApiKeyId?: string | null; postProcessingOllamaUrl?: string | null; postProcessingOllamaModel?: string | null; agentMode?: string | null; agentModeApiKeyId?: string | null; openclawGatewayUrl?: string | null; openclawToken?: string | null; activeToneId?: string | null; gotStartedAt?: number | null; gpuEnumerationEnabled?: boolean; pasteKeybind?: string | null; lastSeenFeature?: string | null; isEnterprise?: boolean; languageSwitchEnabled?: boolean; secondaryDictationLanguage?: string | null; activeDictationLanguage?: string | null; additionalDictationLanguages?: string[] | null; preferredMicrophone?: string | null; ignoreUpdateDialog?: boolean; incognitoModeEnabled?: boolean; incognitoModeIncludeInStats?: boolean; dictationLimitMinutes?: number; dictationPillVisibility?: string; useNewBackend?: boolean; realtimeOutputEnabled?: boolean; remoteOutputEnabled?: boolean; remoteTargetDeviceId?: string | null; remoteReceiverPort?: number | null; remoteReceiverAutoStart?: boolean; dictationAudioDim?: number; menuBarIconHidden?: boolean; insertionMethod?: string | null; typingSpeedMs?: number | null }
+export type UserPreferences = { userId: string; transcriptionMode?: string | null; transcriptionApiKeyId?: string | null; transcriptionDevice?: string | null; transcriptionModelSize?: string | null; postProcessingMode?: string | null; postProcessingApiKeyId?: string | null; postProcessingOllamaUrl?: string | null; postProcessingOllamaModel?: string | null; agentMode?: string | null; agentModeApiKeyId?: string | null; openclawGatewayUrl?: string | null; openclawToken?: string | null; activeToneId?: string | null; gotStartedAt?: number | null; gpuEnumerationEnabled?: boolean; pasteKeybind?: string | null; lastSeenFeature?: string | null; isEnterprise?: boolean; languageSwitchEnabled?: boolean; secondaryDictationLanguage?: string | null; activeDictationLanguage?: string | null; additionalDictationLanguages?: string[] | null; preferredMicrophone?: string | null; ignoreUpdateDialog?: boolean; incognitoModeEnabled?: boolean; incognitoModeIncludeInStats?: boolean; dictationLimitMinutes?: number; dictationPillVisibility?: string; useNewBackend?: boolean; realtimeOutputEnabled?: boolean; remoteOutputEnabled?: boolean; remoteTargetDeviceId?: string | null; remoteReceiverPort?: number | null; remoteReceiverAutoStart?: boolean; dictationAudioDim?: number; menuBarIconHidden?: boolean; insertionMethod?: string | null; typingSpeedMs?: number | null; typingNewlineMode?: string | null; clipboardExcludeHistory?: boolean }
 export type UserPreferencesGetArgs = { userId: string }
 
 /** tauri-specta globals **/

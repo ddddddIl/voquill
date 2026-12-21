@@ -137,6 +137,8 @@ pub const NOTE_PROCESSED_WITH_MIGRATION_SQL: &str =
     include_str!("migrations/072_note_processed_with.sql");
 pub const CALENDAR_ACCOUNTS_MIGRATION_SQL: &str =
     include_str!("migrations/073_calendar_accounts.sql");
+pub const OUTPUT_INSERTION_MODES_MIGRATION_SQL: &str =
+    include_str!("migrations/074_output_insertion_modes.sql");
 
 pub fn migrations() -> Vec<tauri_plugin_sql::Migration> {
     vec![
@@ -576,6 +578,12 @@ pub fn migrations() -> Vec<tauri_plugin_sql::Migration> {
             version: 73,
             description: "create_calendar_accounts",
             sql: CALENDAR_ACCOUNTS_MIGRATION_SQL,
+            kind: tauri_plugin_sql::MigrationKind::Up,
+        },
+        tauri_plugin_sql::Migration {
+            version: 74,
+            description: "add_output_insertion_modes",
+            sql: OUTPUT_INSERTION_MODES_MIGRATION_SQL,
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
     ]
