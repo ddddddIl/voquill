@@ -20,6 +20,7 @@ import {
   type EventReminderCard,
 } from "../types/event-reminder.types";
 import { registerCalendarAccounts } from "../utils/app.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   EVENT_REMINDER_CARD_WIDTH,
   EVENT_REMINDER_WINDOW_MARGIN,
@@ -336,6 +337,10 @@ const syncCalendarEventsOnce = async (): Promise<void> => {
  * is running makes it run once more, so it sees the latest linked calendars.
  */
 export const syncCalendarEvents = (): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return Promise.resolve();
+  }
+
   if (syncPromise) {
     resyncRequested = true;
     return syncPromise;
@@ -468,6 +473,10 @@ export const refreshEventReminders = async (): Promise<void> => {
  * reminder back.
  */
 export const tickEventReminders = async (): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   if (getAppState().calendar.accountsStatus !== "success") {
     await loadCalendarAccounts();
     if (getAppState().calendar.accountsStatus !== "success") {

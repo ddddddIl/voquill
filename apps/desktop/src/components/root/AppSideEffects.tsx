@@ -465,6 +465,7 @@ export const AppSideEffects = () => {
 
   useAsyncEffect(async () => {
     if (isPureMode) {
+      await refreshCurrentUser();
       setInitReady(true);
       return;
     }

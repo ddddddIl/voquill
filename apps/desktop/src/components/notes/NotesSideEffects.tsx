@@ -23,6 +23,7 @@ import {
 import { getAppState, produceAppState, useAppStore } from "../../store";
 import { getIsOnboarded } from "../../utils/user.utils";
 import { getLogger } from "../../utils/log.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import {
   formatNoteDuration,
   getActiveNoteId,
@@ -46,6 +47,7 @@ export const NotesSideEffects = () => {
   const startMeetingNote = useStartMeetingNote();
 
   const cloudNotesUserId = useAppStore(getCloudNotesUserId);
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
   useAsyncEffect(async () => {
     const result = await initializeNotes().catch((error) => {
       getLogger().error(`Failed to initialize notes: ${error}`);
@@ -59,16 +61,23 @@ export const NotesSideEffects = () => {
         }),
       );
     }
-  }, [cloudNotesUserId]);
+  }, [cloudNotesUserId, isPureMode]);
 
   useEffect(() => {
     const setOnline = (online: boolean) =>
       produceAppState((draft) => {
         draft.notes.online = online;
       });
-    const onFocus = () => void syncCloudNotes();
+    const onFocus = () => {
+      if (!isPureMode) {
+        void syncCloudNotes();
+      }
+    };
     const onOnline = () => {
       setOnline(true);
+      if (isPureMode) {
+        return;
+      }
       saveUnsyncedNoteEdits();
       void syncCloudNotes({ force: true });
     };
@@ -82,7 +91,7 @@ export const NotesSideEffects = () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
+  }, [isPureMode]);
 
   const hasProcessingCloudNote = useAppStore((state) =>
     Object.values(state.noteById).some(
@@ -90,10 +99,10 @@ export const NotesSideEffects = () => {
     ),
   );
   useIntervalAsync(CLOUD_PROCESSING_REFRESH_MS, async () => {
-    if (hasProcessingCloudNote) {
+    if (hasProcessingCloudNote && !isPureMode) {
       await syncCloudNotes({ force: true });
     }
-  }, [hasProcessingCloudNote]);
+  }, [hasProcessingCloudNote, isPureMode]);
 
   useTauriListen<ResumableUploadProgress>(
     RESUMABLE_UPLOAD_PROGRESS_EVENT,

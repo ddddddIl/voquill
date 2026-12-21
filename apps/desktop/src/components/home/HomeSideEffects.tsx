@@ -3,8 +3,9 @@ import { getCurrentHistoryRetentionLimit } from "../../actions/transcriptions.ac
 import { refreshCurrentUser } from "../../actions/user.actions";
 import { useAsyncEffect } from "../../hooks/async.hooks";
 import { getTranscriptionRepo } from "../../repos";
-import { produceAppState } from "../../store";
+import { produceAppState, useAppStore } from "../../store";
 import { registerTranscriptions } from "../../utils/app.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 const useRefreshCurrentUser = () => {
   const pendingRef = useRef(false);
@@ -25,6 +26,7 @@ const useRefreshCurrentUser = () => {
 
 export const HomeSideEffects = () => {
   const refresh = useRefreshCurrentUser();
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
 
   useAsyncEffect(async () => {
     const [, transcriptions] = await Promise.all([
@@ -37,7 +39,7 @@ export const HomeSideEffects = () => {
       registerTranscriptions(draft, transcriptions);
       draft.transcriptions.transcriptionIds = transcriptions.map((t) => t.id);
     });
-  }, [refresh]);
+  }, [refresh, isPureMode]);
 
   useEffect(() => {
     const handleFocus = () => {
@@ -57,7 +59,7 @@ export const HomeSideEffects = () => {
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [refresh]);
+  }, [refresh, isPureMode]);
 
   return null;
 };

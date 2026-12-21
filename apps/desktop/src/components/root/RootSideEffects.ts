@@ -27,10 +27,12 @@ import { ENTERPRISE_OIDC_EVENT } from "../../types/enterprise-oidc.types";
 import type { GoogleAuthPayload } from "../../types/google-auth.types";
 import { GOOGLE_AUTH_EVENT } from "../../types/google-auth.types";
 import { getLogger } from "../../utils/log.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { minutesToMilliseconds } from "../../utils/time.utils";
 
 export const RootSideEffects = () => {
   const userId = useAppStore((state) => state.auth?.uid);
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
 
   useAsyncEffect(async () => {
     getLogger().info(`Loading user data (userId=${userId ?? "none"})`);
@@ -50,14 +52,14 @@ export const RootSideEffects = () => {
     ];
     await Promise.allSettled(loaders);
     getLogger().info("Initial data load complete");
-  }, [userId]);
+  }, [userId, isPureMode]);
 
   useIntervalAsync(
     minutesToMilliseconds(15),
     async () => {
       await Promise.allSettled([refreshMember(), refreshCurrentUser()]);
     },
-    [],
+    [isPureMode],
   );
 
   useAsyncEffect(async () => {

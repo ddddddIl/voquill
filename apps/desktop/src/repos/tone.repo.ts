@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getConfigRepo } from ".";
 import { invokeEnterprise } from "../utils/enterprise.utils";
 import { getLogger } from "../utils/log.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import { getDefaultSystemTones } from "../utils/tone.utils";
 import { BaseRepo } from "./base.repo";
 
@@ -57,6 +58,9 @@ export abstract class BaseToneRepo extends BaseRepo {
     });
 
     const result = mergeSystemTones(userTones);
+    if (getIsPureModeActive()) {
+      return result;
+    }
     const config = await getConfigRepo()
       .getFullConfig()
       .catch((error) => {

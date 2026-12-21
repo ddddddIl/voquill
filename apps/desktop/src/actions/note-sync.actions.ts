@@ -2,6 +2,7 @@ import { getCloudNoteRepo, getNoteRepo } from "../repos";
 import { getAppState } from "../store";
 import { getLogger } from "../utils/log.utils";
 import { getCloudNotesUserId } from "../utils/note.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   applyServerNote,
   canRemoveMissingCloudNote,
@@ -85,6 +86,10 @@ const syncCloudNotesNow = async (ownerUserId: string): Promise<void> => {
 export const syncCloudNotes = async ({
   force = false,
 }: { force?: boolean } = {}): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   const state = getAppState();
   const ownerUserId = getCloudNotesUserId(state);
   if (!ownerUserId || state.notes.loadedForUserId !== ownerUserId) {

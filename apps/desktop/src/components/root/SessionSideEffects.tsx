@@ -18,6 +18,7 @@ import { useAsyncEffect } from "../../hooks/async.hooks";
 import { useIntervalAsync } from "../../hooks/helper.hooks";
 import { getAppState, useAppStore } from "../../store";
 import { getLogger } from "../../utils/log.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 
 // 10 minutes
 const SESSION_HEARTBEAT_INTERVAL_MS = 1000 * 60 * 10;
@@ -33,10 +34,11 @@ type SessionHandle = {
 export const SessionSideEffects = () => {
   const userId = useAppStore((state) => state.auth?.uid ?? "");
   const initialized = useAppStore((state) => state.initialized);
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
   const sessionHandleRef = useRef<SessionHandle | null>(null);
 
   useAsyncEffect(async () => {
-    if (!initialized || !userId) return;
+    if (!initialized || !userId || isPureMode) return;
 
     await refreshRemoteReceiverStatus();
     const status = getAppState().remoteReceiverStatus;
@@ -112,16 +114,17 @@ export const SessionSideEffects = () => {
         getLogger().warning(`Failed to remove session: ${error}`);
       });
     };
-  }, [initialized, userId]);
+  }, [initialized, userId, isPureMode]);
 
   useIntervalAsync(SESSION_HEARTBEAT_INTERVAL_MS, async () => {
+    if (isPureMode) return;
     const handle = sessionHandleRef.current;
     if (!handle) return;
     await update(handle.sessionRef, {
       name: handle.sessionName,
       lastActive: Date.now(),
     });
-  }, [initialized, userId]);
+  }, [initialized, userId, isPureMode]);
 
   return null;
 };

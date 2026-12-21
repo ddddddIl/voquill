@@ -7,6 +7,7 @@ import type { CalendarProvider } from "../types/calendar.types";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import { getLogger } from "../utils/log.utils";
 import { OLLAMA_DEFAULT_URL } from "../utils/ollama.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import { buildOpenAICompatibleUrl } from "../utils/openai-compatible.utils";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import {
@@ -147,10 +148,16 @@ export const getMemberRepo = (): BaseMemberRepo => {
 };
 
 export const getStripeRepo = (): Nullable<BaseStripeRepo> => {
+  if (getIsPureModeActive()) {
+    return null;
+  }
   return isEnterprise() ? null : new CloudStripeRepo();
 };
 
 export const getTenantRepo = (): Nullable<BaseTenantRepo> => {
+  if (getIsPureModeActive()) {
+    return null;
+  }
   return isEnterprise() ? null : new CloudTenantRepo();
 };
 
@@ -167,6 +174,9 @@ export const getAuthRepo = (): BaseAuthRepo => {
 };
 
 export const getUserRepo = (): BaseUserRepo => {
+  if (getIsPureModeActive()) {
+    return new LocalUserRepo();
+  }
   if (isEnterprise()) {
     return new EnterpriseUserRepo();
   }
@@ -211,6 +221,9 @@ export const getFileRepo = (): BaseFileRepo => {
 };
 
 export const getTermRepo = (): BaseTermRepo => {
+  if (getIsPureModeActive()) {
+    return new LocalTermRepo();
+  }
   if (isEnterprise()) {
     return new EnterpriseTermRepo();
   }
@@ -239,6 +252,9 @@ export const getCalendarRepo = (
 };
 
 export const getToneRepo = (): BaseToneRepo => {
+  if (getIsPureModeActive()) {
+    return new LocalToneRepo();
+  }
   if (isEnterprise()) {
     return new EnterpriseToneRepo();
   }

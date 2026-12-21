@@ -12,7 +12,7 @@ import {
 import dayjs from "dayjs";
 import { getIntl } from "../i18n";
 import { getUserPreferencesRepo, getUserRepo } from "../repos";
-import { CloudUserRepo } from "../repos/user.repo";
+import { CloudUserRepo, LocalUserRepo } from "../repos/user.repo";
 import { getAppState, produceAppState } from "../store";
 import {
   type PostProcessingMode,
@@ -41,6 +41,7 @@ import {
 } from "../utils/local-transcription.utils";
 import { getLogger } from "../utils/log.utils";
 import { sendPillFireworks, sendPillFlame } from "../utils/overlay.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   getMyEffectiveUserId,
   getMyUser,
@@ -379,9 +380,12 @@ export const refreshCurrentUser = async (): Promise<void> => {
 
   try {
     getLogger().verbose("Refreshing current user and preferences");
+    const userRepo = getIsPureModeActive()
+      ? new LocalUserRepo()
+      : getUserRepo();
     const [userResult, preferencesResult, capabilitiesResult] =
       await Promise.allSettled([
-        getUserRepo().getMyUser(),
+        userRepo.getMyUser(),
         getUserPreferencesRepo().getUserPreferences(),
         getInputCapabilities(),
       ]);
@@ -686,6 +690,10 @@ export const setPreferredAgentModeApiKeyId = async (
 };
 
 export const migrateLocalUserToCloud = async (): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   const state = getAppState();
   const userId = state.auth?.uid;
   if (!userId) {

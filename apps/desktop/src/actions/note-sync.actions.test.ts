@@ -184,6 +184,25 @@ describe("syncCloudNotes", () => {
     expect(fakes.localDeletes).toEqual([]);
   });
 
+  it("does not sync cloud notes while pure mode is active", async () => {
+    signIn("u1");
+    setAppState((state) => ({
+      ...state,
+      local: { ...state.local, pureModeEnabled: true },
+    }));
+    fakes.serverNotes = [serverNote("mobile")];
+    fakes.deletions = [
+      { noteId: "deleted-offline", ownerUserId: "u1", createdAt: 1 },
+    ];
+
+    await syncCloudNotes({ force: true });
+
+    expect(getAppState().noteById.mobile).toBeUndefined();
+    expect(fakes.serverDeletes).toEqual([]);
+    expect(fakes.localDeletes).toEqual([]);
+    expect(fakes.deletions).toHaveLength(1);
+  });
+
   it("drops the result when the account changes during a sync", async () => {
     signIn("u1");
     fakes.serverNotes = [serverNote("mobile")];

@@ -7,7 +7,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { Elements } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { FirebaseOptions, initializeApp } from "firebase/app";
-import mixpanel from "mixpanel-browser";
 import { connectAuthEmulator } from "firebase/auth";
 import {
   connectFirestoreEmulator,
@@ -17,15 +16,17 @@ import {
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { connectDatabaseEmulator, getDatabase } from "firebase/database";
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { IntlProvider } from "react-intl";
 import { AppWithLoading } from "./components/root/AppWithLoading";
 import { SnackbarEmitter } from "./components/root/SnackbarEmitter";
 import { getIntlConfig } from "./i18n";
+import { useAppStore } from "./store";
 import { theme } from "./theme";
 import { createEffectiveAuth } from "./utils/auth.utils";
 import { getIsEmulators, getStripePublicKey } from "./utils/env.utils";
+import { getIsPureMode } from "./utils/pure-mode.utils";
 
 const firebaseConfig: FirebaseOptions = {
   apiKey:
@@ -87,15 +88,6 @@ if (getIsEmulators()) {
   connectDatabaseEmulator(database, "localhost", 9000);
 }
 
-const mixpanelToken = import.meta.env.VITE_MIXPANEL_TOKEN;
-if (mixpanelToken) {
-  mixpanel.init(mixpanelToken, {
-    debug: import.meta.env.DEV,
-    track_pageview: false,
-    persistence: "localStorage",
-  });
-}
-
 const rootElement = document.getElementById("root") as HTMLElement;
 
 // Prevent HMR from creating multiple React roots.
@@ -124,14 +116,30 @@ const Main = ({ children }: ChildrenProps) => {
   );
 };
 
-{
-  const stripePromise = loadStripe(getStripePublicKey());
-  root.render(
-    <Main>
-      <Elements stripe={stripePromise}>
-        <SnackbarEmitter />
-        <AppWithLoading />
-      </Elements>
-    </Main>,
-  );
-}
+const StripeElements = ({ children }: ChildrenProps) => {
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
+  const stripePromiseRef = useRef<ReturnType<typeof loadStripe> | null>(null);
+  const [stripePromise, setStripePromise] = useState<ReturnType<
+    typeof loadStripe
+  > | null>(null);
+
+  useEffect(() => {
+    if (isPureMode || stripePromiseRef.current) {
+      return;
+    }
+
+    stripePromiseRef.current = loadStripe(getStripePublicKey());
+    setStripePromise(stripePromiseRef.current);
+  }, [isPureMode]);
+
+  return <Elements stripe={stripePromise}>{children}</Elements>;
+};
+
+root.render(
+  <Main>
+    <StripeElements>
+      <SnackbarEmitter />
+      <AppWithLoading />
+    </StripeElements>
+  </Main>,
+);
