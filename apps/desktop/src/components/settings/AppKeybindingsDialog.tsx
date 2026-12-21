@@ -60,8 +60,8 @@ const messages = defineMessages({
     defaultMessage: "How line breaks are entered when simulated typing is used",
   },
   defaultTypingSpeed: { defaultMessage: "Default simulated typing speed" },
-  defaultPasteBinding: { defaultMessage: "Default paste binding" },
-  defaultPasteBindingHint: {
+  defaultPasteShortcut: { defaultMessage: "Default paste shortcut" },
+  defaultPasteShortcutHint: {
     defaultMessage:
       "Used for unregistered apps and as the default for new apps",
   },
@@ -69,12 +69,11 @@ const messages = defineMessages({
     defaultMessage: "Clipboard history protection",
   },
   clipboardHistoryProtectionHint: {
-    defaultMessage:
-      "When safe paste is used, the text and its restore record are not written to your system clipboard history.",
+    defaultMessage: "Keep inserted text out of your clipboard history",
   },
   app: { defaultMessage: "App" },
   insertionMethod: { defaultMessage: "Insertion method" },
-  pasteBinding: { defaultMessage: "Paste binding" },
+  pasteShortcut: { defaultMessage: "Paste shortcut" },
   lineBreakMethod: { defaultMessage: "Line break method" },
   typingSpeed: { defaultMessage: "Simulated typing speed" },
   speed: { defaultMessage: "Speed" },
@@ -254,12 +253,14 @@ type InsertionMethodSelectProps = {
   value: string;
   onChange: (event: SelectChangeEvent<string>) => void;
   defaultMethod?: InsertionMethod;
+  ariaLabel: string;
 };
 
 const InsertionMethodSelect = ({
   value,
   onChange,
   defaultMethod,
+  ariaLabel,
 }: InsertionMethodSelectProps) => {
   const intl = useIntl();
   const defaultLabel = () =>
@@ -277,6 +278,7 @@ const InsertionMethodSelect = ({
       size="small"
       variant="outlined"
       sx={SELECT_SX}
+      inputProps={{ "aria-label": ariaLabel }}
       renderValue={(selected) => {
         if (selected === "default") {
           return defaultLabel();
@@ -306,12 +308,14 @@ type TypingNewlineModeSelectProps = {
   value: string;
   onChange: (event: SelectChangeEvent<string>) => void;
   defaultMode?: TypingNewlineMode;
+  ariaLabel: string;
 };
 
 const TypingNewlineModeSelect = ({
   value,
   onChange,
   defaultMode,
+  ariaLabel,
 }: TypingNewlineModeSelectProps) => {
   const intl = useIntl();
   const defaultLabel = () =>
@@ -329,6 +333,7 @@ const TypingNewlineModeSelect = ({
       size="small"
       variant="outlined"
       sx={SELECT_SX}
+      inputProps={{ "aria-label": ariaLabel }}
       renderValue={(selected) => {
         if (selected === "default") {
           return defaultLabel();
@@ -474,61 +479,63 @@ export const AppKeybindingsDialog = () => {
           <InsertionMethodSelect
             value={defaultInsertionMethod}
             onChange={handleDefaultInsertionMethodChange}
+            ariaLabel={intl.formatMessage(messages.defaultInsertionMethod)}
           />
         </Stack>
         {usesSimulatedTyping(defaultInsertionMethod) && (
-          <Stack
-            direction="row"
-            alignItems="center"
-            justifyContent="space-between"
-            sx={{
-              backgroundColor: "level1",
-              mb: 2,
-              borderRadius: 1,
-              px: 1.5,
-              py: 1,
-            }}
-          >
-            <Stack sx={{ minWidth: 0, pr: 2 }}>
-              <Typography variant="body2">
-                {intl.formatMessage(messages.defaultLineBreakMethod)}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {intl.formatMessage(messages.defaultLineBreakMethodHint)}
-              </Typography>
-            </Stack>
-            <TypingNewlineModeSelect
-              value={defaultTypingNewlineMode}
-              onChange={handleDefaultTypingNewlineModeChange}
-            />
-          </Stack>
-        )}
-        {usesSimulatedTyping(defaultInsertionMethod) && (
-          <Stack
-            sx={{
-              backgroundColor: "level1",
-              mb: 2,
-              borderRadius: 1,
-              px: 1.5,
-              py: 1,
-            }}
-          >
-            <Typography variant="body2" sx={{ mb: 1 }}>
-              {intl.formatMessage(messages.defaultTypingSpeed)}
-            </Typography>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Slider
-                value={defaultTypingSpeedMs}
-                onChange={handleDefaultTypingSpeedChange}
-                min={1}
-                max={40}
-                step={1}
-                valueLabelDisplay="auto"
-                valueLabelFormat={(value) => `${value}ms`}
-                sx={{ flex: 1 }}
+          <>
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="space-between"
+              sx={{
+                backgroundColor: "level1",
+                mb: 2,
+                borderRadius: 1,
+                px: 1.5,
+                py: 1,
+              }}
+            >
+              <Stack sx={{ minWidth: 0, pr: 2 }}>
+                <Typography variant="body2">
+                  {intl.formatMessage(messages.defaultLineBreakMethod)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {intl.formatMessage(messages.defaultLineBreakMethodHint)}
+                </Typography>
+              </Stack>
+              <TypingNewlineModeSelect
+                value={defaultTypingNewlineMode}
+                onChange={handleDefaultTypingNewlineModeChange}
+                ariaLabel={intl.formatMessage(messages.defaultLineBreakMethod)}
               />
             </Stack>
-          </Stack>
+            <Stack
+              sx={{
+                backgroundColor: "level1",
+                mb: 2,
+                borderRadius: 1,
+                px: 1.5,
+                py: 1,
+              }}
+            >
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {intl.formatMessage(messages.defaultTypingSpeed)}
+              </Typography>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <Slider
+                  value={defaultTypingSpeedMs}
+                  onChange={handleDefaultTypingSpeedChange}
+                  min={1}
+                  max={40}
+                  step={1}
+                  valueLabelDisplay="auto"
+                  valueLabelFormat={(value) => `${value}ms`}
+                  sx={{ flex: 1 }}
+                />
+              </Stack>
+            </Stack>
+          </>
         )}
         {usesPasteKeybind(defaultInsertionMethod) && (
           <Stack
@@ -545,10 +552,10 @@ export const AppKeybindingsDialog = () => {
           >
             <Stack sx={{ minWidth: 0, pr: 2 }}>
               <Typography variant="body2">
-                {intl.formatMessage(messages.defaultPasteBinding)}
+                {intl.formatMessage(messages.defaultPasteShortcut)}
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                {intl.formatMessage(messages.defaultPasteBindingHint)}
+                {intl.formatMessage(messages.defaultPasteShortcutHint)}
               </Typography>
             </Stack>
             <Select
@@ -556,6 +563,9 @@ export const AppKeybindingsDialog = () => {
               onChange={handleDefaultChange}
               size="small"
               variant="outlined"
+              inputProps={{
+                "aria-label": intl.formatMessage(messages.defaultPasteShortcut),
+              }}
               sx={{ minWidth: 190, flexShrink: 0 }}
             >
               <MenuItem value="ctrl+v">
@@ -593,6 +603,14 @@ export const AppKeybindingsDialog = () => {
           <Switch
             checked={defaultClipboardExcludeHistory}
             onChange={handleDefaultClipboardExcludeHistoryChange}
+            slotProps={{
+              input: {
+                role: "switch",
+                "aria-label": intl.formatMessage(
+                  messages.clipboardHistoryProtection,
+                ),
+              },
+            }}
           />
         </Stack>
         {sortedTargets.length === 0 ? (
@@ -654,6 +672,10 @@ const AppKeybindingRow = ({
   defaultTypingSpeedMs,
 }: AppKeybindingRowProps) => {
   const intl = useIntl();
+  const defaultTypingSpeedLabel = intl.formatMessage(
+    messages.useDefaultTypingSpeed,
+    { speed: defaultTypingSpeedMs },
+  );
   const pasteKeybindValue = target.pasteKeybind ?? "default";
   const insertionMethodValue = target.insertionMethod ?? "default";
   const typingNewlineModeValue = target.typingNewlineMode ?? "default";
@@ -762,6 +784,7 @@ const AppKeybindingRow = ({
             value={insertionMethodValue}
             onChange={handleInsertionMethodChange}
             defaultMethod={defaultInsertionMethod}
+            ariaLabel={intl.formatMessage(messages.insertionMethod)}
           />
         </Stack>
       </Stack>
@@ -773,13 +796,16 @@ const AppKeybindingRow = ({
           sx={{ mt: 1 }}
         >
           <Typography variant="caption" color="text.secondary">
-            {intl.formatMessage(messages.pasteBinding)}
+            {intl.formatMessage(messages.pasteShortcut)}
           </Typography>
           <Select
             value={pasteKeybindValue}
             onChange={handlePasteKeybindChange}
             size="small"
             variant="outlined"
+            inputProps={{
+              "aria-label": intl.formatMessage(messages.pasteShortcut),
+            }}
             sx={SELECT_SX}
           >
             <MenuItem value="default">
@@ -813,6 +839,7 @@ const AppKeybindingRow = ({
             value={typingNewlineModeValue}
             onChange={handleTypingNewlineModeChange}
             defaultMode={defaultTypingNewlineMode}
+            ariaLabel={intl.formatMessage(messages.lineBreakMethod)}
           />
         </Stack>
       )}
@@ -829,14 +856,18 @@ const AppKeybindingRow = ({
             </Typography>
             <Stack direction="row" alignItems="center" spacing={0.5}>
               <Typography variant="caption" color="text.secondary">
-                {intl.formatMessage(messages.useDefaultTypingSpeed, {
-                  speed: defaultTypingSpeedMs,
-                })}
+                {defaultTypingSpeedLabel}
               </Typography>
               <Switch
                 size="small"
                 checked={useDefaultTypingSpeed}
                 onChange={handleUseDefaultTypingSpeedChange}
+                slotProps={{
+                  input: {
+                    role: "switch",
+                    "aria-label": defaultTypingSpeedLabel,
+                  },
+                }}
               />
             </Stack>
           </Stack>
@@ -877,6 +908,11 @@ const AppKeybindingRow = ({
           onChange={handleClipboardExcludeHistoryChange}
           size="small"
           variant="outlined"
+          inputProps={{
+            "aria-label": intl.formatMessage(
+              messages.clipboardHistoryProtection,
+            ),
+          }}
           sx={SELECT_SX}
         >
           <MenuItem value="default">
