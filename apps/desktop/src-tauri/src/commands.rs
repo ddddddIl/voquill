@@ -258,7 +258,14 @@ pub enum PasteTargetState {
 #[serde(rename_all = "snake_case")]
 pub enum PasteOutcome {
     Pasted,
-    CopiedToClipboard,
+}
+
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InputCapabilities {
+    pub supports_accessibility_insert: bool,
+    pub supports_safe_paste: bool,
+    pub platform: String,
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -1655,12 +1662,134 @@ pub fn sync_native_pill_assistant(app: AppHandle, payload: String) {
 
 #[tauri::command]
 #[specta::specta]
-pub fn copy_to_clipboard(text: String) -> Result<(), String> {
-    let mut clipboard =
-        arboard::Clipboard::new().map_err(|e| format!("clipboard unavailable: {e}"))?;
-    clipboard
-        .set_text(text)
-        .map_err(|e| format!("failed to set clipboard: {e}"))
+pub fn copy_to_clipboard(text: String, exclude_from_history: Option<bool>) -> Result<(), String> {
+    let options = crate::platform::clipboard::ClipboardWriteOptions {
+        exclude_from_history: exclude_from_history.unwrap_or(false),
+    };
+    crate::platform::clipboard::copy_text_with_options(&text, options)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_input_capabilities() -> InputCapabilities {
+    InputCapabilities {
+        supports_accessibility_insert: cfg!(target_os = "macos"),
+        supports_safe_paste: cfg!(any(
+            target_os = "windows",
+            target_os = "macos",
+            target_os = "linux"
+        )),
+        platform: std::env::consts::OS.to_string(),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn safe_paste_text(
+    text: String,
+    keybind: Option<String>,
+    exclude_from_history: Option<bool>,
+) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+
+    let options = crate::platform::clipboard::ClipboardWriteOptions {
+        exclude_from_history: exclude_from_history.unwrap_or(false),
+    };
+
+    let join_result = tauri::async_runtime::spawn_blocking(move || {
+        crate::platform::clipboard::safe_paste_with_fn(&text, options, || {
+            crate::platform::input::send_paste_keys(keybind.as_deref())
+        })
+        .map_err(|err| err.to_string())
+    })
+    .await;
+
+    match join_result {
+        Ok(result) => {
+            if let Err(err) = result.as_ref() {
+                log::error!("Safe paste failed: {err}");
+            }
+            result
+        }
+        Err(err) => {
+            let message = format!("Safe paste task join error: {err}");
+            log::error!("{message}");
+            Err(message)
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn paste_and_keep_text(
+    text: String,
+    keybind: Option<String>,
+    exclude_from_history: Option<bool>,
+) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+
+    let options = crate::platform::clipboard::ClipboardWriteOptions {
+        exclude_from_history: exclude_from_history.unwrap_or(false),
+    };
+
+    let join_result = tauri::async_runtime::spawn_blocking(move || {
+        crate::platform::clipboard::copy_text_with_options(&text, options)?;
+        crate::platform::input::send_paste_keys(keybind.as_deref())
+    })
+    .await;
+
+    match join_result {
+        Ok(result) => {
+            if let Err(err) = result.as_ref() {
+                log::error!("Paste-and-keep failed: {err}");
+            }
+            result
+        }
+        Err(err) => {
+            let message = format!("Paste-and-keep task join error: {err}");
+            log::error!("{message}");
+            Err(message)
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn insert_via_accessibility_inner(text: &str) -> Result<(), String> {
+    crate::platform::macos::accessibility::insert_text_at_cursor(text)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn insert_via_accessibility_inner(_text: &str) -> Result<(), String> {
+    Err("accessibility direct insertion is not supported on this platform".to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn insert_via_accessibility(text: String) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+
+    let join_result =
+        tauri::async_runtime::spawn_blocking(move || insert_via_accessibility_inner(&text)).await;
+
+    match join_result {
+        Ok(result) => {
+            if let Err(err) = result.as_ref() {
+                log::error!("Accessibility insert failed: {err}");
+            }
+            result
+        }
+        Err(err) => {
+            let message = format!("Accessibility insert task join error: {err}");
+            log::error!("{message}");
+            Err(message)
+        }
+    }
 }
 
 #[tauri::command]
@@ -1670,11 +1799,6 @@ pub async fn paste(
     keybind: Option<String>,
     skip_clipboard_restore: Option<bool>,
 ) -> Result<PasteOutcome, String> {
-    // Probe the focused target first. If it clearly can't accept text, write
-    // the transcript to the clipboard and skip the paste keystroke entirely —
-    // that avoids the race where paste's delayed clipboard-restore overwrites
-    // the transcript we just put there. A short timeout keeps paste latency
-    // bounded if the accessibility probe stalls.
     let target = tokio::time::timeout(
         std::time::Duration::from_millis(500),
         tauri::async_runtime::spawn_blocking(
@@ -1687,27 +1811,9 @@ pub async fn paste(
     .unwrap_or(PasteTargetState::Unknown);
 
     if matches!(target, PasteTargetState::NotEditable) {
-        let copy_result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let mut clipboard =
-                arboard::Clipboard::new().map_err(|e| format!("clipboard unavailable: {e}"))?;
-            clipboard
-                .set_text(text)
-                .map_err(|e| format!("failed to set clipboard: {e}"))
-        })
-        .await;
-
-        return match copy_result {
-            Ok(Ok(())) => Ok(PasteOutcome::CopiedToClipboard),
-            Ok(Err(err)) => {
-                log::error!("Copy-to-clipboard fallback failed: {err}");
-                Err(err)
-            }
-            Err(err) => {
-                let message = format!("Paste task join error: {err}");
-                log::error!("{message}");
-                Err(message)
-            }
-        };
+        let message = "focused target is not editable".to_string();
+        log::error!("Paste failed: {message}");
+        return Err(message);
     }
 
     let skip_clipboard_restore = skip_clipboard_restore.unwrap_or(false);
@@ -1734,15 +1840,23 @@ pub async fn paste(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn simulate_type(text: String, delay_ms: u64) -> Result<(), String> {
-    if text.trim().is_empty() {
-        return Ok(());
-    }
+pub async fn simulate_type(
+    text: String,
+    delay_ms: Option<u64>,
+    newline_mode: Option<String>,
+) -> Result<(), String> {
+    let delay_ms = delay_ms.unwrap_or(0);
+    let newline_mode = newline_mode.unwrap_or_else(|| "enter".to_string());
 
     CANCEL_TYPING.store(false, Ordering::SeqCst);
 
     let join_result = tauri::async_runtime::spawn_blocking(move || {
-        crate::platform::input::type_text_into_focused_field(&text, delay_ms, &CANCEL_TYPING)
+        crate::platform::input::type_text_into_focused_field_with_newline(
+            &text,
+            delay_ms,
+            &CANCEL_TYPING,
+            &newline_mode,
+        )
     })
     .await;
 
