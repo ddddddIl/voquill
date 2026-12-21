@@ -14,6 +14,7 @@ import {
 import type { DictationPillVisibility, StylingMode } from "@voquill/types";
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { showSnackbar } from "../../actions/app.actions";
 import {
   setDictationLimitMinutes,
   setDictationPillVisibility,
@@ -25,7 +26,7 @@ import {
   setRealtimeOutputEnabled,
   setStylingMode,
 } from "../../actions/user.actions";
-import { produceAppState, useAppStore } from "../../store";
+import { getAppState, produceAppState, useAppStore } from "../../store";
 import {
   getEffectiveDictationLimitMinutes,
   MAX_DICTATION_LIMIT_MINUTES,
@@ -44,6 +45,10 @@ import {
   normalizeHistoryRetentionLimit,
 } from "../../utils/history-retention.utils";
 import { getIsVoquillCloudUser } from "../../utils/member.utils";
+import {
+  getIsPureMode,
+  hasCloudModeSelected,
+} from "../../utils/pure-mode.utils";
 import {
   getEffectivePillVisibility,
   getMyUserPreferences,
@@ -70,6 +75,7 @@ export const MoreSettingsDialog = () => {
     isCloudUser,
     menuBarIconHidden,
     historyRetentionLimit,
+    pureModeEnabled,
   ] = useAppStore((state) => {
     const prefs = getMyUserPreferences(state);
     const transcriptionPrefs = getTranscriptionPrefs(state);
@@ -90,6 +96,7 @@ export const MoreSettingsDialog = () => {
       getIsVoquillCloudUser(state),
       prefs?.menuBarIconHidden ?? false,
       getEffectiveHistoryRetentionLimit(prefs),
+      getIsPureMode(state),
     ] as const;
   });
   const [dictationLimitInput, setDictationLimitInput] = useState(
@@ -179,6 +186,21 @@ export const MoreSettingsDialog = () => {
   const handleToggleIncognitoMode = (event: ChangeEvent<HTMLInputElement>) => {
     const enabled = event.target.checked;
     void setIncognitoModeEnabled(enabled);
+  };
+
+  const handleTogglePureMode = (event: ChangeEvent<HTMLInputElement>) => {
+    const enabled = event.target.checked;
+    produceAppState((draft) => {
+      draft.local.pureModeEnabled = enabled;
+    });
+    if (enabled && hasCloudModeSelected(getAppState())) {
+      showSnackbar(
+        intl.formatMessage({
+          defaultMessage:
+            "You're still using Voquill Cloud. Switch transcription, post-processing, and assistant mode to local or a custom API first.",
+        }),
+      );
+    }
   };
 
   const handleToggleIncognitoIncludeInStats = (
@@ -298,6 +320,20 @@ export const MoreSettingsDialog = () => {
               }
             />
           )}
+
+          <SettingSection
+            title={<FormattedMessage defaultMessage="Pure mode" />}
+            description={
+              <FormattedMessage defaultMessage="Hide Voquill Cloud models, account, sync, subscription, and community links, and stop usage reporting." />
+            }
+            action={
+              <Switch
+                edge="end"
+                checked={pureModeEnabled}
+                onChange={handleTogglePureMode}
+              />
+            }
+          />
 
           <SettingSection
             title={
@@ -494,7 +530,7 @@ export const MoreSettingsDialog = () => {
             />
           )}
 
-          {allowMultiDevice && (
+          {allowMultiDevice && !pureModeEnabled && (
             <SettingSection
               title={<FormattedMessage defaultMessage="Multi-device" />}
               description={

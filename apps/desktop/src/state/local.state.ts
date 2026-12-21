@@ -1,5 +1,6 @@
 export type LocalState = {
   assistantModeEnabled: boolean;
+  pureModeEnabled?: boolean;
   powerModeEnabled: boolean;
   lastDictationReminderShownAt: number | null;
   lastDictatedAt: number | null;
@@ -15,6 +16,7 @@ export type LocalState = {
 
 export const INITIAL_LOCAL_STATE: LocalState = {
   assistantModeEnabled: false,
+  pureModeEnabled: false,
   powerModeEnabled: false,
   lastDictationReminderShownAt: null,
   lastDictatedAt: null,
