@@ -77,6 +77,10 @@ import { getLogger, initLogging } from "../../utils/log.utils";
 import { sendPillFlashMessage } from "../../utils/overlay.utils";
 import { isPermissionAuthorized } from "../../utils/permission.utils";
 import { getPlatform } from "../../utils/platform.utils";
+import {
+  getIsPureMode,
+  getIsPureModeActive,
+} from "../../utils/pure-mode.utils";
 import { minutesToMilliseconds } from "../../utils/time.utils";
 import { buildTrayLanguageMenuModel } from "../../utils/tray-language.utils";
 import {
@@ -171,6 +175,7 @@ export const AppSideEffects = () => {
   );
 
   const hotkeyStrategy = useAppStore((state) => state.hotkeyStrategy);
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
 
   useAsyncEffect(async () => {
     const [strategy, appDetection, pasteKeybinds, inputCapabilities] =
@@ -219,8 +224,12 @@ export const AppSideEffects = () => {
   }, []);
 
   useAsyncEffect(async () => {
+    if (isPureMode) {
+      return;
+    }
+
     await ensureRustSessionSync();
-  }, []);
+  }, [isPureMode]);
 
   const onAuthStateChanged = (user: AuthUser | null) => {
     getLogger().info(`Auth state changed (uid=${user?.uid ?? "none"})`);
@@ -276,6 +285,10 @@ export const AppSideEffects = () => {
   useTauriListen<RemoteFinalTextReceivedPayload>(
     "remote_final_text_received",
     async (payload) => {
+      if (getIsPureModeActive()) {
+        return;
+      }
+
       await handleRemoteFinalTextReceived(payload);
       await refreshRemoteReceiverStatus().catch(() => undefined);
     },
@@ -292,6 +305,10 @@ export const AppSideEffects = () => {
   }, [isEnterprise, allowDevTools]);
 
   useEffect(() => {
+    if (isPureMode) {
+      return;
+    }
+
     authReadyRef.current = false;
 
     const timeoutId = setTimeout(() => {
@@ -313,9 +330,13 @@ export const AppSideEffects = () => {
       clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [isEnterprise]);
+  }, [isEnterprise, isPureMode]);
 
   useIntervalAsync(CONFIG_REFRESH_INTERVAL_MS, async () => {
+    if (isPureMode) {
+      return;
+    }
+
     const config = await getConfigRepo()
       .getFullConfig()
       .catch(() => null);
@@ -325,9 +346,14 @@ export const AppSideEffects = () => {
         draft.config = config;
       });
     }
-  }, []);
+  }, [isPureMode]);
 
   useIntervalAsync(ENTERPRISE_REFRESH_INTERVAL_MS, async () => {
+    if (isPureMode) {
+      setEnterpriseReady(true);
+      return;
+    }
+
     getLogger().verbose("Loading enterprise target");
     const debugInfo = await loadEnterpriseTarget();
 
@@ -369,15 +395,19 @@ export const AppSideEffects = () => {
     }
 
     setEnterpriseReady(true);
-  }, []);
+  }, [isPureMode]);
 
   useIntervalAsync(TOKEN_REFRESH_INTERVAL_MS, async () => {
+    if (isPureMode) {
+      return;
+    }
+
     await getAuthRepo().refreshTokens();
-  }, []);
+  }, [isPureMode]);
 
   useStreamWithSideEffects({
     builder: (): Observable<StreamRet> => {
-      if (!authReady) {
+      if (isPureMode || !authReady) {
         return of(null);
       }
 
@@ -430,17 +460,26 @@ export const AppSideEffects = () => {
         draft.myTenant = tenant;
       });
     },
-    dependencies: [userId, authReady, isEnterprise],
+    dependencies: [userId, authReady, isEnterprise, isPureMode],
   });
 
   useAsyncEffect(async () => {
+    if (isPureMode) {
+      setInitReady(true);
+      return;
+    }
+
     if (authReady) {
       await refreshCurrentUser();
       setInitReady(true);
     }
-  }, [authReady, isEnterprise]);
+  }, [authReady, isEnterprise, isPureMode]);
 
   useAsyncEffect(async () => {
+    if (isPureMode) {
+      return;
+    }
+
     if (initReady) {
       await loadPairedRemoteDevices();
       await refreshRemoteReceiverStatus();
@@ -457,7 +496,7 @@ export const AppSideEffects = () => {
         await startRemoteReceiver(prefs.remoteReceiverPort ?? null);
       }
     }
-  }, [initReady]);
+  }, [initReady, isPureMode]);
 
   useEffect(() => {
     if (streamReady && initReady && !initialized && enterpriseReady) {
@@ -471,7 +510,7 @@ export const AppSideEffects = () => {
   const isMigratingLocalUserRef = useRef(false);
   const memberPlan = member?.plan;
   useEffect(() => {
-    if (!userId || !memberPlan) {
+    if (isPureMode || !userId || !memberPlan) {
       return;
     }
 
@@ -496,12 +535,12 @@ export const AppSideEffects = () => {
         isMigratingLocalUserRef.current = false;
       }
     })();
-  }, [userId, memberPlan, localUser, cloudUser]);
+  }, [userId, memberPlan, localUser, cloudUser, isPureMode]);
 
   const auth = useAppStore((state) => state.auth);
   const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialized) {
+    if (!initialized || isPureMode) {
       return;
     }
 
@@ -597,6 +636,7 @@ export const AppSideEffects = () => {
     prefs,
     versionData,
     isEnterprise,
+    isPureMode,
   ]);
 
   const handleAddToDictionary = useCallback(async () => {
@@ -698,6 +738,10 @@ export const AppSideEffects = () => {
 
   useToastAction(async (payload) => {
     if (payload.action === "upgrade") {
+      if (getIsPureModeActive()) {
+        return;
+      }
+
       surfaceMainWindow();
       openUpgradePlanDialog();
     } else if (payload.action === "open_agent_settings") {

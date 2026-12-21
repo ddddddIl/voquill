@@ -1,8 +1,13 @@
 import { getAppState, produceAppState } from "../store";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import { getPricesWithRuntimeCaching, PricingPlan } from "../utils/price.utils";
 import { setMode } from "./login.actions";
 
 export const loadPrices = async () => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   try {
     const prices = await getPricesWithRuntimeCaching();
 
@@ -18,6 +23,10 @@ export const loadPrices = async () => {
 };
 
 export const openUpgradePlanDialog = () => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.pricing.upgradePlanDialog = true;
     draft.pricing.upgradePlanDialogView = "plans";
@@ -41,6 +50,10 @@ export const showUpgradePlanList = () => {
 };
 
 export const selectUpgradePlan = (plan: PricingPlan) => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   const state = getAppState();
   if (!state.auth) {
     produceAppState((draft) => {

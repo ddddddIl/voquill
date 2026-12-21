@@ -5,6 +5,8 @@ import { FormattedMessage } from "react-intl";
 import DiscordIcon from "../../assets/discord.svg?react";
 import { useDictationAnimation } from "../../hooks/animation.hooks";
 import { useIntervalAsync } from "../../hooks/helper.hooks";
+import { useAppStore } from "../../store";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { ListTile } from "../common/ListTile";
 
 const DISCORD_INVITE_CODE = "5jXkDvdVdt";
@@ -82,7 +84,7 @@ const DiscordIconWithBadge = () => {
   );
 };
 
-export const DiscordListTile = () => {
+const DiscordListTileContent = () => {
   const onlineCount = useDiscordOnlineCount();
 
   let peopleOnline: React.ReactNode = null;
@@ -102,4 +104,14 @@ export const DiscordListTile = () => {
       title={peopleOnline ?? <FormattedMessage defaultMessage="Discord" />}
     />
   );
+};
+
+export const DiscordListTile = () => {
+  const isPureMode = useAppStore((state) => getIsPureMode(state));
+
+  if (isPureMode) {
+    return null;
+  }
+
+  return <DiscordListTileContent />;
 };
