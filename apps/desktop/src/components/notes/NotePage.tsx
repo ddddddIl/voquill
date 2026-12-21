@@ -148,6 +148,7 @@ const useCanResumeNote = (noteId: string) =>
 const useResumeNote = () => {
   const intl = useIntl();
   const navigate = useNavigate();
+  const isPureMode = useAppStore(getIsPureMode);
   return async (noteId: string) => {
     try {
       const otherNoteId = await resumeMeetingNote(noteId);
@@ -162,7 +163,7 @@ const useResumeNote = () => {
       }
     } catch (error) {
       if (error instanceof NoteRecordingBlockedError) {
-        const problem = describeNoteError(intl, error.code);
+        const problem = describeNoteError(intl, error.code, isPureMode);
         showErrorSnackbar(`${problem.title}. ${problem.body}`);
         return;
       }
@@ -433,9 +434,10 @@ const NoteProblem = ({
 }) => {
   const intl = useIntl();
   const isPureMode = useAppStore(getIsPureMode);
-  const description = describeNoteError(intl, error);
+  const description = describeNoteError(intl, error, isPureMode);
   const showRetry = Boolean(onRetry) && description.retryable;
-  const hasActions = description.upgrade || showRetry || Boolean(action);
+  const showUpgrade = description.upgrade && !isPureMode;
+  const hasActions = showUpgrade || showRetry || Boolean(action);
   return (
     <Alert severity={severity}>
       <AlertTitle>{description.title}</AlertTitle>
@@ -479,7 +481,7 @@ const NoteProblem = ({
               <FormattedMessage defaultMessage="Retry" />
             </Button>
           )}
-          {description.upgrade && !isPureMode && (
+          {showUpgrade && (
             <Button
               color="inherit"
               size="small"
@@ -1130,6 +1132,7 @@ export default function NotePage() {
   const intl = useIntl();
   const navigate = useNavigate();
   const { noteId = "" } = useParams();
+  const isPureMode = useAppStore(getIsPureMode);
   const note = useAppStore((state) => getDisplayNote(state, noteId));
   const loaded = useAppStore((state) => state.notes.loaded);
   const generationAvailable = useAppStore((state) =>
@@ -1250,7 +1253,11 @@ export default function NotePage() {
                   try {
                     const refusal = await regenerateNote(note.id);
                     if (refusal) {
-                      const problem = describeNoteError(intl, refusal);
+                      const problem = describeNoteError(
+                        intl,
+                        refusal,
+                        isPureMode,
+                      );
                       showSnackbar(`${problem.title}. ${problem.body}`);
                     }
                   } finally {

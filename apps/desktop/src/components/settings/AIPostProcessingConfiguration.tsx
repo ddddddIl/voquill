@@ -90,7 +90,7 @@ export const AIPostProcessingConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !shouldHideCloud && <VoquillCloudSetting />}
     </Stack>
   );
 };

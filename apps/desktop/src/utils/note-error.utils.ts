@@ -21,6 +21,8 @@ export type NoteErrorDescription = {
 type NoteErrorEntry = {
   title: MessageDescriptor;
   body: MessageDescriptor;
+  pureTitle?: MessageDescriptor;
+  pureBody?: MessageDescriptor;
   upgrade?: boolean;
   retryable?: boolean;
   /** The body itself says what happened to the recording. */
@@ -33,6 +35,10 @@ const messages = defineMessages({
     defaultMessage:
       "Your plan includes a rolling 30-day allowance of meeting audio. Retry once older meetings fall out of the window, or upgrade for more.",
   },
+  audioQuotaPureBody: {
+    defaultMessage:
+      "Your rolling 30-day meeting audio allowance is used up. Retry once older meetings fall out of the window.",
+  },
   askLimitTitle: { defaultMessage: "Daily Ask limit reached" },
   askLimitBody: {
     defaultMessage: "You've asked the most questions allowed for today.",
@@ -41,6 +47,10 @@ const messages = defineMessages({
   generateLimitBody: {
     defaultMessage:
       "Voquill cloud writes a limited amount of AI notes per day. Retry when the limit resets, or upgrade for more.",
+  },
+  generateLimitPureBody: {
+    defaultMessage:
+      "AI notes are limited per day. Retry when the limit resets.",
   },
   memberTitle: { defaultMessage: "Your Voquill account isn't set up yet" },
   memberBody: { defaultMessage: "Finish signing in to Voquill, then retry." },
@@ -79,6 +89,7 @@ const messages = defineMessages({
   tooLongTitle: {
     defaultMessage: "This meeting is too long for Voquill cloud",
   },
+  tooLongPureTitle: { defaultMessage: "This meeting is too long" },
   tooLongBody: {
     defaultMessage:
       "Meetings can be up to 8 hours, in parts of up to 4 hours. Remove a part or keep it as a local recording.",
@@ -87,6 +98,10 @@ const messages = defineMessages({
   tooLargeBody: {
     defaultMessage:
       "Your plan accepts smaller recording parts. Remove this part, or upgrade to Pro for larger parts.",
+  },
+  tooLargePureBody: {
+    defaultMessage:
+      "This recording part is larger than the allowed limit. Remove this part.",
   },
   tooManyPartsTitle: { defaultMessage: "This note has too many parts" },
   tooManyPartsBody: {
@@ -135,9 +150,16 @@ const messages = defineMessages({
   dictationWordsTitle: {
     defaultMessage: "Not enough Voquill words for this meeting",
   },
+  dictationWordsPureTitle: {
+    defaultMessage: "Not enough dictation words for this meeting",
+  },
   dictationWordsBody: {
     defaultMessage:
       "This meeting is kept on this device and its recording is safe. It's transcribed with your Voquill dictation words, and there aren't enough left. Switch post-processing to Voquill cloud to use your meeting allowance instead, upgrade, or retry when your words reset.",
+  },
+  dictationWordsPureBody: {
+    defaultMessage:
+      "This meeting is kept on this device and its recording is safe. There aren't enough dictation words left to transcribe it. Retry when your words reset.",
   },
   recoveredAudioTitle: { defaultMessage: "Recovered audio was added" },
   recoveredAudioBody: {
@@ -153,6 +175,7 @@ const NOTE_ERRORS: Record<string, NoteErrorEntry> = {
   audio_quota_exceeded: {
     title: messages.audioQuotaTitle,
     body: messages.audioQuotaBody,
+    pureBody: messages.audioQuotaPureBody,
     upgrade: true,
   },
   ask_limit_exceeded: {
@@ -162,6 +185,7 @@ const NOTE_ERRORS: Record<string, NoteErrorEntry> = {
   generate_limit_exceeded: {
     title: messages.generateLimitTitle,
     body: messages.generateLimitBody,
+    pureBody: messages.generateLimitPureBody,
     upgrade: true,
   },
   member_not_found: { title: messages.memberTitle, body: messages.memberBody },
@@ -194,16 +218,19 @@ const NOTE_ERRORS: Record<string, NoteErrorEntry> = {
   segment_too_long: {
     title: messages.tooLongTitle,
     body: messages.tooLongBody,
+    pureTitle: messages.tooLongPureTitle,
     retryable: false,
   },
   note_too_long: {
     title: messages.tooLongTitle,
     body: messages.tooLongBody,
+    pureTitle: messages.tooLongPureTitle,
     retryable: false,
   },
   segment_too_large: {
     title: messages.tooLargeTitle,
     body: messages.tooLargeBody,
+    pureBody: messages.tooLargePureBody,
     upgrade: true,
     retryable: false,
   },
@@ -251,6 +278,8 @@ const NOTE_ERRORS: Record<string, NoteErrorEntry> = {
   dictation_words_exceeded: {
     title: messages.dictationWordsTitle,
     body: messages.dictationWordsBody,
+    pureTitle: messages.dictationWordsPureTitle,
+    pureBody: messages.dictationWordsPureBody,
     upgrade: true,
     explainsAudio: true,
   },
@@ -299,14 +328,17 @@ export const getNoteErrorAvailableAt = (
 export const describeNoteError = (
   intl: IntlShape,
   error: Pick<NoteError, "code" | "details"> | string | null | undefined,
+  pureMode = false,
 ): NoteErrorDescription => {
   const code = typeof error === "string" ? error : error?.code;
   const details = typeof error === "string" ? null : error?.details;
   const entry = (code && NOTE_ERRORS[code]) || GENERIC_ERROR;
+  const title = pureMode && entry.pureTitle ? entry.pureTitle : entry.title;
+  const body = pureMode && entry.pureBody ? entry.pureBody : entry.body;
   return {
-    title: intl.formatMessage(entry.title),
-    body: intl.formatMessage(entry.body),
-    upgrade: entry.upgrade ?? false,
+    title: intl.formatMessage(title),
+    body: intl.formatMessage(body),
+    upgrade: pureMode ? false : (entry.upgrade ?? false),
     retryable: entry.retryable ?? true,
     availableAt: getNoteErrorAvailableAt(details),
     audioSafe: !entry.explainsAudio,

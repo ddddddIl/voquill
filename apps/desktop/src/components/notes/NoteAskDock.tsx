@@ -111,25 +111,31 @@ const AskError = ({
           <FormattedMessage defaultMessage="Couldn't answer that. Ask again to retry." />
         );
       default: {
-        const problem = describeNoteError(intl, { code, details });
+        const problem = describeNoteError(intl, { code, details }, isPureMode);
         return (
           <>
-            {problem.title}. {problem.body}{" "}
+            {problem.title}. {problem.body}
             {problem.availableAt && (
-              <FormattedMessage
-                defaultMessage="Available again {when}."
-                values={{
-                  when: intl.formatDate(problem.availableAt, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  }),
-                }}
-              />
-            )}{" "}
+              <>
+                {" "}
+                <FormattedMessage
+                  defaultMessage="Available again {when}."
+                  values={{
+                    when: intl.formatDate(problem.availableAt, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }),
+                  }}
+                />
+              </>
+            )}
             {problem.upgrade && !isPureMode && (
-              <Link component="button" onClick={openUpgradePlanDialog}>
-                <FormattedMessage defaultMessage="Upgrade" />
-              </Link>
+              <>
+                {" "}
+                <Link component="button" onClick={openUpgradePlanDialog}>
+                  <FormattedMessage defaultMessage="Upgrade" />
+                </Link>
+              </>
             )}
           </>
         );

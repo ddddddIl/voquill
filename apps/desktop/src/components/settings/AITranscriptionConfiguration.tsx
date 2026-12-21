@@ -581,7 +581,7 @@ export const AITranscriptionConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !shouldHideCloud && <VoquillCloudSetting />}
     </Stack>
   );
 };

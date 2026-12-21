@@ -76,7 +76,7 @@ export const AIAgentModeConfiguration = ({
         />
       )}
 
-      {effectiveMode === "cloud" && !isPureMode && <VoquillCloudSetting />}
+      {effectiveMode === "cloud" && !shouldHideCloud && <VoquillCloudSetting />}
     </Stack>
   );
 };

@@ -15,6 +15,23 @@ describe("describeNoteError", () => {
     });
   });
 
+  it("uses neutral descriptions in pure mode", () => {
+    for (const code of [
+      "audio_quota_exceeded",
+      "generate_limit_exceeded",
+      "segment_too_large",
+      "dictation_words_exceeded",
+      "segment_too_long",
+      "note_too_long",
+    ]) {
+      const result = describeNoteError(intl, code, true);
+      expect(result.upgrade).toBe(false);
+      expect(`${result.title} ${result.body}`).not.toMatch(
+        /upgrade|Voquill cloud/i,
+      );
+    }
+  });
+
   it("falls back to a generic message for unknown codes", () => {
     expect(describeNoteError(intl, "something_new")).toMatchObject({
       title: "Processing didn't finish",
