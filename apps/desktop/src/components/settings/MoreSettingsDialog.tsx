@@ -17,6 +17,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   setDictationLimitMinutes,
   setDictationPillVisibility,
+  setHistoryRetentionLimit,
   setIgnoreUpdateDialog,
   setIncognitoModeEnabled,
   setIncognitoModeIncludeInStats,
@@ -36,6 +37,12 @@ import {
   getAllowsMultiDeviceMode,
 } from "../../utils/enterprise.utils";
 import { getEffectiveStylingMode } from "../../utils/feature.utils";
+import {
+  getEffectiveHistoryRetentionLimit,
+  MAX_HISTORY_RETENTION_LIMIT,
+  MIN_HISTORY_RETENTION_LIMIT,
+  normalizeHistoryRetentionLimit,
+} from "../../utils/history-retention.utils";
 import { getIsVoquillCloudUser } from "../../utils/member.utils";
 import {
   getEffectivePillVisibility,
@@ -62,6 +69,7 @@ export const MoreSettingsDialog = () => {
     disableAutoStyleLoading,
     isCloudUser,
     menuBarIconHidden,
+    historyRetentionLimit,
   ] = useAppStore((state) => {
     const prefs = getMyUserPreferences(state);
     const transcriptionPrefs = getTranscriptionPrefs(state);
@@ -81,12 +89,17 @@ export const MoreSettingsDialog = () => {
       state.local.disableAutoStyleLoading ?? false,
       getIsVoquillCloudUser(state),
       prefs?.menuBarIconHidden ?? false,
+      getEffectiveHistoryRetentionLimit(prefs),
     ] as const;
   });
   const [dictationLimitInput, setDictationLimitInput] = useState(
     String(dictationLimitMinutes),
   );
   const lastCommittedDictationLimitMinutesRef = useRef(dictationLimitMinutes);
+  const [historyRetentionInput, setHistoryRetentionInput] = useState(
+    String(historyRetentionLimit),
+  );
+  const lastCommittedHistoryRetentionLimitRef = useRef(historyRetentionLimit);
 
   useEffect(() => {
     lastCommittedDictationLimitMinutesRef.current = dictationLimitMinutes;
@@ -94,6 +107,13 @@ export const MoreSettingsDialog = () => {
       setDictationLimitInput(String(dictationLimitMinutes));
     }
   }, [dictationLimitMinutes, open]);
+
+  useEffect(() => {
+    lastCommittedHistoryRetentionLimitRef.current = historyRetentionLimit;
+    if (open) {
+      setHistoryRetentionInput(String(historyRetentionLimit));
+    }
+  }, [historyRetentionLimit, open]);
 
   const commitDictationLimitInput = () => {
     if (!showDictationLimitSetting) {
@@ -121,8 +141,31 @@ export const MoreSettingsDialog = () => {
     void setDictationLimitMinutes(normalized);
   };
 
+  const commitHistoryRetentionInput = () => {
+    if (historyRetentionInput === "") {
+      setHistoryRetentionInput(String(historyRetentionLimit));
+      return;
+    }
+
+    const parsed = Number(historyRetentionInput);
+    if (!Number.isFinite(parsed) || parsed < MIN_HISTORY_RETENTION_LIMIT) {
+      setHistoryRetentionInput(String(historyRetentionLimit));
+      return;
+    }
+
+    const normalized = normalizeHistoryRetentionLimit(parsed);
+    setHistoryRetentionInput(String(normalized));
+    if (normalized === lastCommittedHistoryRetentionLimitRef.current) {
+      return;
+    }
+
+    lastCommittedHistoryRetentionLimitRef.current = normalized;
+    void setHistoryRetentionLimit(normalized);
+  };
+
   const handleClose = () => {
     commitDictationLimitInput();
+    commitHistoryRetentionInput();
     produceAppState((draft) => {
       draft.settings.moreSettingsDialogOpen = false;
     });
@@ -191,6 +234,16 @@ export const MoreSettingsDialog = () => {
 
   const handleDictationLimitBlur = () => {
     commitDictationLimitInput();
+  };
+
+  const handleHistoryRetentionChange = (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    setHistoryRetentionInput(event.target.value);
+  };
+
+  const handleHistoryRetentionBlur = () => {
+    commitHistoryRetentionInput();
   };
 
   const allowMultiDevice = useAppStore(getAllowsMultiDeviceMode);
@@ -346,6 +399,31 @@ export const MoreSettingsDialog = () => {
               }
             />
           )}
+
+          <SettingSection
+            title={
+              <FormattedMessage defaultMessage="History retention limit" />
+            }
+            description={
+              <FormattedMessage defaultMessage="Maximum number of recent recordings and transcripts to keep. Older entries and their audio are deleted automatically." />
+            }
+            action={
+              <TextField
+                size="small"
+                type="number"
+                value={historyRetentionInput}
+                onChange={handleHistoryRetentionChange}
+                onBlur={handleHistoryRetentionBlur}
+                sx={{ width: 104 }}
+                inputProps={{
+                  min: MIN_HISTORY_RETENTION_LIMIT,
+                  max: MAX_HISTORY_RETENTION_LIMIT,
+                  step: 1,
+                  inputMode: "numeric",
+                }}
+              />
+            }
+          />
 
           {showDictationLimitSetting && (
             <SettingSection
