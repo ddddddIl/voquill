@@ -2,12 +2,10 @@ import {
   AgentMode,
   DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
   DictationPillVisibility,
-  isTypingNewlineMode,
   Nullable,
   normalizeInsertionMethod,
   PostProcessingMode,
   TranscriptionMode,
-  TypingNewlineMode,
   UserPreferences,
 } from "@voquill/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -15,7 +13,9 @@ import {
   DEFAULT_DICTATION_LIMIT_MINUTES,
   normalizeDictationLimitMinutes,
 } from "../utils/dictation-limit.utils";
+import { assertInsertionMethodSupported } from "../utils/input-capabilities.utils";
 import { PRIMARY_LANGUAGE_SENTINEL } from "../utils/language.utils";
+import { normalizeTypingNewlineMode } from "../utils/output-policy.utils";
 import { getEffectivePillVisibility, LOCAL_USER_ID } from "../utils/user.utils";
 import { BaseRepo } from "./base.repo";
 
@@ -60,12 +60,6 @@ type LocalUserPreferences = {
   typingNewlineMode: Nullable<string>;
   clipboardExcludeHistory: boolean;
   typingSpeedMs: Nullable<number>;
-};
-
-const normalizeTypingNewlineMode = (
-  value: Nullable<string>,
-): Nullable<TypingNewlineMode> => {
-  return isTypingNewlineMode(value) ? value : null;
 };
 
 // Normalize post-processing mode for backwards compatibility
@@ -192,6 +186,9 @@ export class LocalUserPreferencesRepo extends BaseUserPreferencesRepo {
   async setUserPreferences(
     preferences: UserPreferences,
   ): Promise<UserPreferences> {
+    await assertInsertionMethodSupported(
+      normalizeInsertionMethod(preferences.insertionMethod),
+    );
     const saved = await invoke<LocalUserPreferences>("user_preferences_set", {
       preferences: toLocalPreferences(preferences),
     });

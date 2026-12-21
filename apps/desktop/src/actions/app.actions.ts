@@ -1,3 +1,4 @@
+import { getIntl } from "../i18n";
 import { produceAppState } from "../store";
 import { setSnackbar, type ShowSnackbarOpts } from "../utils/app.utils";
 
@@ -13,6 +14,21 @@ export const showSnackbar = (
 
 export const showErrorSnackbar = (message: unknown): void => {
   showSnackbar(String(message), { mode: "error" });
+};
+
+let accessibilityFallbackNoticeShown = false;
+
+export const showAccessibilityFallbackSnackbar = (): void => {
+  if (accessibilityFallbackNoticeShown) {
+    return;
+  }
+  accessibilityFallbackNoticeShown = true;
+  showSnackbar(
+    getIntl().formatMessage({
+      defaultMessage:
+        "Writing directly into fields isn't supported on this platform. Using safe paste instead.",
+    }),
+  );
 };
 
 export const showConfetti = (): void => {

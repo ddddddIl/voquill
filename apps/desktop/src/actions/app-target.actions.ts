@@ -12,6 +12,10 @@ import { getAppState, produceAppState } from "../store";
 import { registerAppTargets } from "../utils/app.utils";
 import { normalizeAppTargetId } from "../utils/apptarget.utils";
 import { getEffectiveStylingMode } from "../utils/feature.utils";
+import {
+  getInputCapabilities,
+  resolveInsertionMethod,
+} from "../utils/input-capabilities.utils";
 import { getLogger } from "../utils/log.utils";
 import { buildAppIconPath, decodeBase64Icon } from "../utils/storage.utils";
 import {
@@ -19,15 +23,44 @@ import {
   getManuallySelectedToneId,
 } from "../utils/tone.utils";
 import { getMyUserPreferences } from "../utils/user.utils";
-import { showErrorSnackbar } from "./app.actions";
+import {
+  showAccessibilityFallbackSnackbar,
+  showErrorSnackbar,
+} from "./app.actions";
 import { setSelectedToneId } from "./user.actions";
 
 export const loadAppTargets = async (): Promise<void> => {
-  const targets = await getAppTargetRepo().listAppTargets();
+  const [targets, capabilities] = await Promise.all([
+    getAppTargetRepo().listAppTargets(),
+    getInputCapabilities().catch((error) => {
+      getLogger().warning(`Failed to load input capabilities: ${error}`);
+      return null;
+    }),
+  ]);
+
+  const fallbackTargets: AppTarget[] = [];
+  const resolvedTargets = capabilities
+    ? targets.map((target) => {
+        const resolved = resolveInsertionMethod(
+          target.insertionMethod,
+          capabilities,
+        );
+        if (!resolved.fellBack) {
+          return target;
+        }
+        const nextTarget = { ...target, insertionMethod: resolved.method };
+        fallbackTargets.push(nextTarget);
+        return nextTarget;
+      })
+    : targets;
 
   produceAppState((draft) => {
-    registerAppTargets(draft, targets);
+    registerAppTargets(draft, resolvedTargets);
   });
+
+  if (fallbackTargets.length > 0) {
+    showAccessibilityFallbackSnackbar();
+  }
 };
 
 export const upsertAppTarget = async (
@@ -42,200 +75,96 @@ export const upsertAppTarget = async (
   return target;
 };
 
-export const setAppTargetTone = async (
+let appTargetMutationQueue: Promise<void> = Promise.resolve();
+
+const buildAppTargetParams = (
+  existing: AppTarget,
+  overrides: Partial<AppTargetUpsertParams>,
+): AppTargetUpsertParams => ({
+  id: existing.id,
+  name: existing.name,
+  toneId: existing.toneId ?? null,
+  iconPath: existing.iconPath ?? null,
+  pasteKeybind: existing.pasteKeybind ?? null,
+  insertionMethod: existing.insertionMethod ?? null,
+  typingNewlineMode: existing.typingNewlineMode ?? null,
+  clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
+  typingSpeedMs: existing.typingSpeedMs ?? null,
+  ...overrides,
+});
+
+const updateAppTarget = (
+  id: string,
+  errorMessage: string,
+  overrides: Partial<AppTargetUpsertParams>,
+): Promise<void> => {
+  const run = async (): Promise<void> => {
+    const existing = getAppState().appTargetById[id];
+    if (!existing) {
+      showErrorSnackbar("App target is not registered.");
+      return;
+    }
+
+    try {
+      await upsertAppTarget(buildAppTargetParams(existing, overrides));
+    } catch (error) {
+      console.error(errorMessage, error);
+      showErrorSnackbar(
+        error instanceof Error ? error.message : `${errorMessage}.`,
+      );
+    }
+  };
+
+  const result = appTargetMutationQueue.then(run);
+  appTargetMutationQueue = result.catch(() => {});
+  return result;
+};
+
+export const setAppTargetTone = (
   id: string,
   toneId: string | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target tone", { toneId });
 
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind: existing.pasteKeybind ?? null,
-      insertionMethod: existing.insertionMethod ?? null,
-      typingNewlineMode: existing.typingNewlineMode ?? null,
-      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
-      typingSpeedMs: existing.typingSpeedMs ?? null,
-    });
-  } catch (error) {
-    console.error("Failed to update app target tone", error);
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target tone.",
-    );
-  }
-};
-
-export const setAppTargetPasteKeybind = async (
+export const setAppTargetPasteKeybind = (
   id: string,
   pasteKeybind: string | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target paste keybind", {
+    pasteKeybind,
+  });
 
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId: existing.toneId ?? null,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind,
-      insertionMethod: existing.insertionMethod ?? null,
-      typingNewlineMode: existing.typingNewlineMode ?? null,
-      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
-      typingSpeedMs: existing.typingSpeedMs ?? null,
-    });
-  } catch (error) {
-    console.error("Failed to update app target paste keybind", error);
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target paste keybind.",
-    );
-  }
-};
-
-export const setAppTargetInsertionMethod = async (
+export const setAppTargetInsertionMethod = (
   id: string,
   insertionMethod: InsertionMethod | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target insertion method", {
+    insertionMethod,
+  });
 
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId: existing.toneId ?? null,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind: existing.pasteKeybind ?? null,
-      insertionMethod,
-      typingNewlineMode: existing.typingNewlineMode ?? null,
-      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
-      typingSpeedMs: existing.typingSpeedMs ?? null,
-    });
-  } catch (error) {
-    console.error("Failed to update app target insertion method", error);
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target insertion method.",
-    );
-  }
-};
-
-export const setAppTargetTypingNewlineMode = async (
+export const setAppTargetTypingNewlineMode = (
   id: string,
   typingNewlineMode: TypingNewlineMode | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target typing newline mode", {
+    typingNewlineMode,
+  });
 
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId: existing.toneId ?? null,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind: existing.pasteKeybind ?? null,
-      insertionMethod: existing.insertionMethod ?? null,
-      typingNewlineMode,
-      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
-      typingSpeedMs: existing.typingSpeedMs ?? null,
-    });
-  } catch (error) {
-    console.error("Failed to update app target typing newline mode", error);
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target typing newline mode.",
-    );
-  }
-};
-
-export const setAppTargetClipboardExcludeHistory = async (
+export const setAppTargetClipboardExcludeHistory = (
   id: string,
   clipboardExcludeHistory: boolean | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target clipboard history setting", {
+    clipboardExcludeHistory,
+  });
 
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId: existing.toneId ?? null,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind: existing.pasteKeybind ?? null,
-      insertionMethod: existing.insertionMethod ?? null,
-      typingNewlineMode: existing.typingNewlineMode ?? null,
-      clipboardExcludeHistory,
-      typingSpeedMs: existing.typingSpeedMs ?? null,
-    });
-  } catch (error) {
-    console.error(
-      "Failed to update app target clipboard history setting",
-      error,
-    );
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target clipboard history setting.",
-    );
-  }
-};
-
-export const setAppTargetTypingSpeed = async (
+export const setAppTargetTypingSpeed = (
   id: string,
   typingSpeedMs: number | null,
-): Promise<void> => {
-  const existing = getAppState().appTargetById[id];
-  if (!existing) {
-    showErrorSnackbar("App target is not registered.");
-    return;
-  }
-
-  try {
-    await upsertAppTarget({
-      id,
-      name: existing.name,
-      toneId: existing.toneId ?? null,
-      iconPath: existing.iconPath ?? null,
-      pasteKeybind: existing.pasteKeybind ?? null,
-      insertionMethod: existing.insertionMethod ?? null,
-      typingNewlineMode: existing.typingNewlineMode ?? null,
-      clipboardExcludeHistory: existing.clipboardExcludeHistory ?? null,
-      typingSpeedMs,
-    });
-  } catch (error) {
-    console.error("Failed to update app target typing speed", error);
-    showErrorSnackbar(
-      error instanceof Error
-        ? error.message
-        : "Failed to update app target typing speed.",
-    );
-  }
-};
+): Promise<void> =>
+  updateAppTarget(id, "Failed to update app target typing speed", {
+    typingSpeedMs,
+  });
 
 type CurrentAppInfoResponse = {
   appName: string;

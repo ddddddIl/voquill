@@ -24,6 +24,10 @@ import {
   normalizeDictationLimitMinutes,
 } from "../utils/dictation-limit.utils";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
+import {
+  getInputCapabilities,
+  resolveInsertionMethod,
+} from "../utils/input-capabilities.utils";
 import { PRIMARY_LANGUAGE_SENTINEL } from "../utils/language.utils";
 import {
   isGpuPreferredTranscriptionDevice,
@@ -41,10 +45,14 @@ import {
   setCurrentUser,
   setUserPreferences,
 } from "../utils/user.utils";
-import { showErrorSnackbar } from "./app.actions";
+import {
+  showAccessibilityFallbackSnackbar,
+  showErrorSnackbar,
+} from "./app.actions";
 import { setLocalStorageValue } from "./local-storage.actions";
 
 const userSaveLock = new AsyncLock();
+let preferencesSaveQueue: Promise<void> = Promise.resolve();
 
 const updateUser = async (
   updateCallback: (user: User) => void,
@@ -126,42 +134,62 @@ export const createDefaultPreferences = (): UserPreferences => ({
   typingSpeedMs: null,
 });
 
-export const updateUserPreferences = async (
+export const updateUserPreferences = (
   updateCallback: (preferences: UserPreferences) => void,
   saveErrorMessage = "Failed to save AI preferences. Please try again.",
 ): Promise<void> => {
-  const state = getAppState();
-  const myUserId = getMyEffectiveUserId(state);
+  const run = async (): Promise<void> => {
+    const state = getAppState();
+    const myUserId = getMyEffectiveUserId(state);
 
-  let existing = getMyUserPreferences(state);
-  if (!existing) {
+    let existing = getMyUserPreferences(state);
+    if (!existing) {
+      try {
+        existing = await getUserPreferencesRepo().getUserPreferences();
+      } catch (error) {
+        getLogger().error(
+          `Failed to load existing preferences before update: ${error}`,
+        );
+        showErrorSnackbar(saveErrorMessage);
+        throw error;
+      }
+    }
+
+    let safeExisting = existing ?? createDefaultPreferences();
+    if (safeExisting.insertionMethod === "accessibility") {
+      const capabilities = await getInputCapabilities().catch(() => null);
+      if (capabilities) {
+        const resolved = resolveInsertionMethod(
+          safeExisting.insertionMethod,
+          capabilities,
+        );
+        if (resolved.fellBack) {
+          safeExisting = { ...safeExisting, insertionMethod: resolved.method };
+          showAccessibilityFallbackSnackbar();
+        }
+      }
+    }
+
+    const payload: UserPreferences = { ...safeExisting, userId: myUserId };
+    updateCallback(payload);
+
     try {
-      existing = await getUserPreferencesRepo().getUserPreferences();
+      getLogger().verbose(`Saving user preferences (userId=${myUserId})`);
+      const saved = await getUserPreferencesRepo().setUserPreferences(payload);
+      produceAppState((draft) => {
+        setUserPreferences(draft, saved);
+      });
+      getLogger().verbose("User preferences saved successfully");
     } catch (error) {
-      getLogger().error(
-        `Failed to load existing preferences before update: ${error}`,
-      );
+      getLogger().error(`Failed to update user preferences: ${error}`);
       showErrorSnackbar(saveErrorMessage);
       throw error;
     }
-  }
+  };
 
-  const safeExisting = existing ?? createDefaultPreferences();
-  const payload: UserPreferences = { ...safeExisting, userId: myUserId };
-  updateCallback(payload);
-
-  try {
-    getLogger().verbose(`Saving user preferences (userId=${myUserId})`);
-    const saved = await getUserPreferencesRepo().setUserPreferences(payload);
-    produceAppState((draft) => {
-      setUserPreferences(draft, saved);
-    });
-    getLogger().verbose("User preferences saved successfully");
-  } catch (error) {
-    getLogger().error(`Failed to update user preferences: ${error}`);
-    showErrorSnackbar(saveErrorMessage);
-    throw error;
-  }
+  const result = preferencesSaveQueue.then(run);
+  preferencesSaveQueue = result.catch(() => {});
+  return result;
 };
 
 const getCurrentUsageMonth = (): string => {
@@ -336,14 +364,17 @@ export const refreshCurrentUser = async (): Promise<void> => {
 
   try {
     getLogger().verbose("Refreshing current user and preferences");
-    const [userResult, preferencesResult] = await Promise.allSettled([
-      getUserRepo().getMyUser(),
-      getUserPreferencesRepo().getUserPreferences(),
-    ]);
+    const [userResult, preferencesResult, capabilitiesResult] =
+      await Promise.allSettled([
+        getUserRepo().getMyUser(),
+        getUserPreferencesRepo().getUserPreferences(),
+        getInputCapabilities(),
+      ]);
 
     const user = userResult.status === "fulfilled" ? userResult.value : null;
     const hasPreferencesResult = preferencesResult.status === "fulfilled";
-    const preferences = hasPreferencesResult ? preferencesResult.value : null;
+    let preferences = hasPreferencesResult ? preferencesResult.value : null;
+    let accessibilityFallback = false;
     if (userResult.status === "rejected") {
       getLogger().warning(`Failed to refresh user: ${userResult.reason}`);
     }
@@ -351,6 +382,21 @@ export const refreshCurrentUser = async (): Promise<void> => {
       getLogger().warning(
         `Failed to refresh user preferences: ${preferencesResult.reason}`,
       );
+    }
+    if (capabilitiesResult.status === "rejected") {
+      getLogger().warning(
+        `Failed to load input capabilities: ${capabilitiesResult.reason}`,
+      );
+    }
+    if (preferences && capabilitiesResult.status === "fulfilled") {
+      const resolved = resolveInsertionMethod(
+        preferences.insertionMethod,
+        capabilitiesResult.value,
+      );
+      if (resolved.fellBack) {
+        preferences = { ...preferences, insertionMethod: resolved.method };
+        accessibilityFallback = true;
+      }
     }
 
     produceAppState((draft) => {
@@ -368,6 +414,10 @@ export const refreshCurrentUser = async (): Promise<void> => {
         draft.userPrefs = null;
       }
     });
+
+    if (accessibilityFallback) {
+      showAccessibilityFallbackSnackbar();
+    }
     getLogger().verbose(
       `User refreshed (hasUser=${!!user}, hasPrefs=${hasPreferencesResult ? !!preferences : "unavailable"})`,
     );
