@@ -12,11 +12,16 @@ pub(crate) fn clipboard_get() -> Result<String, String> {
         .map_err(|err| format!("clipboard get failed: {err}"))
 }
 
-pub(crate) fn clipboard_set(text: &str) -> Result<(), String> {
+pub(crate) fn clipboard_set(text: &str, exclude_from_history: bool) -> Result<(), String> {
     let mut cb =
         arboard::Clipboard::new().map_err(|err| format!("clipboard create failed: {err}"))?;
-    cb.set_text(text.to_string())
-        .map_err(|err| format!("clipboard set failed: {err}"))?;
+    if let Err(err) = crate::platform::set_clipboard_text_with_options(
+        &mut cb,
+        text.to_string(),
+        exclude_from_history,
+    ) {
+        return Err(format!("clipboard set failed: {err}"));
+    }
     let mut guard = CLIPBOARD_HOLD.lock().unwrap_or_else(|p| p.into_inner());
     *guard = Some(cb);
     Ok(())
@@ -230,14 +235,21 @@ pub fn paste_text(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
-    paste_via_clipboard(text, keybind, skip_clipboard_restore)
+    paste_via_clipboard(
+        text,
+        keybind,
+        skip_clipboard_restore,
+        exclude_from_history,
+    )
 }
 
 fn paste_via_clipboard(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
     let style = parse_paste_keystroke(keybind);
     let previous = if skip_clipboard_restore {
@@ -246,7 +258,7 @@ fn paste_via_clipboard(
         clipboard_get().ok()
     };
 
-    clipboard_set(text)?;
+    clipboard_set(text, exclude_from_history)?;
     thread::sleep(Duration::from_millis(40));
 
     simulate_paste_keystroke(style)?;
@@ -256,7 +268,7 @@ fn paste_via_clipboard(
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(800));
             if clipboard_get().is_ok_and(|current| current == pasted) {
-                let _ = clipboard_set(&old);
+                let _ = clipboard_set(&old, false);
             }
         });
     }

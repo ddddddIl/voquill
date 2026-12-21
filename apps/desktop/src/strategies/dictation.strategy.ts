@@ -165,8 +165,8 @@ export class DictationStrategy extends BaseStrategy {
   /**
    * Live segments were already delivered before the stream broke, so the full
    * recovered transcript is handed over separately instead of being pasted on
-   * top of them: to the paired device when remote output is on, otherwise to
-   * the clipboard.
+   * top of them: to the paired device when remote output is on; otherwise the
+   * user is notified and can copy the transcript from the tray.
    */
   private async handleRecoveredStreamedTranscript(
     args: HandleTranscriptParams,
@@ -180,10 +180,10 @@ export class DictationStrategy extends BaseStrategy {
 
     if (sanitizedTranscript && !args.signal.aborted) {
       getLogger().warning(
-        `Live output was interrupted after ${this.streamedSegmentCount} segments; delivering recovered transcript ${remoteDeviceId ? "to paired device" : "to clipboard"}`,
+        `Live output was interrupted after ${this.streamedSegmentCount} segments; ${remoteDeviceId ? "delivering recovered transcript to paired device" : "skipping automatic delivery"}`,
       );
-      try {
-        if (remoteDeviceId) {
+      if (remoteDeviceId) {
+        try {
           const result = await routeTranscriptOutput({
             text: sanitizedTranscript.trim() + " ",
             mode: "dictation",
@@ -193,30 +193,27 @@ export class DictationStrategy extends BaseStrategy {
           postProcessWarnings.push(
             "Live output was interrupted; the full recovered transcript was sent to the paired device",
           );
-        } else {
-          await invoke<void>("copy_to_clipboard", {
-            text: sanitizedTranscript,
+          await showToast({
+            message: getIntl().formatMessage({
+              defaultMessage:
+                "Connection dropped mid-dictation. Full transcript sent to your paired device.",
+            }),
+            toastType: "info",
+            duration: 6_000,
           });
-          postProcessWarnings.push(
-            "Live output was interrupted; the full recovered transcript was copied to the clipboard",
-          );
+        } catch (error) {
+          getLogger().error(`Failed to deliver recovered transcript: ${error}`);
+          showErrorSnackbar(error);
         }
+      } else {
         await showToast({
-          message: remoteDeviceId
-            ? getIntl().formatMessage({
-                defaultMessage:
-                  "Connection dropped mid-dictation. Full transcript sent to your paired device.",
-              })
-            : getIntl().formatMessage({
-                defaultMessage:
-                  "Connection dropped mid-dictation. Full transcript copied to clipboard.",
-              }),
+          message: getIntl().formatMessage({
+            defaultMessage:
+              "Connection dropped mid-dictation. The recovered transcript was not inserted automatically.",
+          }),
           toastType: "info",
           duration: 6_000,
         });
-      } catch (error) {
-        getLogger().error(`Failed to deliver recovered transcript: ${error}`);
-        showErrorSnackbar(error);
       }
     }
 

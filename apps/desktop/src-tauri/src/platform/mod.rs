@@ -154,6 +154,36 @@ pub enum SavedClipboard {
     Empty,
 }
 
+pub fn set_clipboard_text_with_options(
+    clipboard: &mut arboard::Clipboard,
+    text: String,
+    exclude_from_history: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    use arboard::SetExtWindows as ClipboardSetExt;
+    #[cfg(target_os = "macos")]
+    use arboard::SetExtApple as ClipboardSetExt;
+    #[cfg(target_os = "linux")]
+    use arboard::SetExtLinux as ClipboardSetExt;
+
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        let set = clipboard.set();
+        let set = if exclude_from_history {
+            set.exclude_from_history()
+        } else {
+            set
+        };
+        set.text(text)
+            .map_err(|err| format!("failed to store clipboard text: {err}"))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (clipboard, text, exclude_from_history);
+        Err("clipboard writes are not implemented on this platform".to_string())
+    }
+}
+
 impl SavedClipboard {
     pub fn save(clipboard: &mut arboard::Clipboard) -> Self {
         if let Ok(text) = clipboard.get_text() {

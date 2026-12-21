@@ -81,8 +81,14 @@ pub fn paste_text(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
-    paste_via_clipboard(text, keybind, skip_clipboard_restore)
+    paste_via_clipboard(
+        text,
+        keybind,
+        skip_clipboard_restore,
+        exclude_from_history,
+    )
 }
 
 fn xdotool_available() -> bool {
@@ -166,14 +172,17 @@ fn paste_via_clipboard(
     text: &str,
     keybind: Option<&str>,
     skip_clipboard_restore: bool,
+    exclude_from_history: bool,
 ) -> Result<(), String> {
     let style = parse_paste_keystroke(keybind);
     let mut clipboard =
         arboard::Clipboard::new().map_err(|err| format!("clipboard unavailable: {err}"))?;
     let previous = crate::platform::SavedClipboard::save(&mut clipboard);
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|err| format!("failed to store clipboard text: {err}"))?;
+    crate::platform::set_clipboard_text_with_options(
+        &mut clipboard,
+        text.to_string(),
+        exclude_from_history,
+    )?;
 
     let paste_id = PASTE_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     {

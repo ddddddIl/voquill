@@ -1798,6 +1798,7 @@ pub async fn paste(
     text: String,
     keybind: Option<String>,
     skip_clipboard_restore: Option<bool>,
+    exclude_from_history: Option<bool>,
 ) -> Result<PasteOutcome, String> {
     let target = tokio::time::timeout(
         std::time::Duration::from_millis(500),
@@ -1817,8 +1818,14 @@ pub async fn paste(
     }
 
     let skip_clipboard_restore = skip_clipboard_restore.unwrap_or(false);
+    let exclude_from_history = exclude_from_history.unwrap_or(false);
     let join_result = tauri::async_runtime::spawn_blocking(move || {
-        platform_paste_text(&text, keybind.as_deref(), skip_clipboard_restore)
+        platform_paste_text(
+            &text,
+            keybind.as_deref(),
+            skip_clipboard_restore,
+            exclude_from_history,
+        )
     })
     .await;
 

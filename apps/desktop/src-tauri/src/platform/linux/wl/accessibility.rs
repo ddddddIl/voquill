@@ -2,7 +2,7 @@ use std::{thread, time::Duration};
 
 pub fn get_selected_text() -> Option<String> {
     let previous = super::input::clipboard_get().ok();
-    let _ = super::input::clipboard_set("");
+    let _ = super::input::clipboard_set("", false);
 
     super::input::simulate_copy_keystroke().ok()?;
     thread::sleep(Duration::from_millis(50));
@@ -12,7 +12,7 @@ pub fn get_selected_text() -> Option<String> {
     if let Some(old) = previous {
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
-            let _ = super::input::clipboard_set(&old);
+            let _ = super::input::clipboard_set(&old, false);
         });
     }
 

@@ -711,7 +711,10 @@ export const AppSideEffects = () => {
   useTauriListen<void>("tray-copy-last-transcript", async () => {
     const transcript = await findLatestSuccessfulTranscript();
     if (transcript) {
-      await invoke("copy_to_clipboard", { text: transcript });
+      await invoke("copy_to_clipboard", {
+        text: transcript,
+        excludeFromHistory: false,
+      });
     }
   });
 

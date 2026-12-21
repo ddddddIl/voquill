@@ -20,6 +20,7 @@ static MACOS_CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
 pub struct MacOsClipboardSnapshot {
     pub change_count: isize,
     items: Vec<MacOsClipboardItem>,
+    exclude_from_history: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +149,16 @@ fn apply_exclusion_markers(item: id) -> Result<(), String> {
     Ok(())
 }
 
+fn is_exclusion_marker_type(type_name: &str) -> bool {
+    matches!(type_name, TRANSIENT_TYPE | CONCEALED_TYPE)
+}
+
+fn entries_have_exclusion_marker(entries: &[(String, Vec<u8>)]) -> bool {
+    entries
+        .iter()
+        .any(|(type_name, _)| is_exclusion_marker_type(type_name))
+}
+
 fn create_text_item(text: &str, exclude_from_history: bool) -> Result<id, String> {
     let item: id = unsafe {
         let allocated: id = msg_send![class!(NSPasteboardItem), alloc];
@@ -177,7 +188,7 @@ fn create_text_item(text: &str, exclude_from_history: bool) -> Result<id, String
 
 fn create_pasteboard_item(
     entries: &[(String, Vec<u8>)],
-    add_transient_marker: bool,
+    add_exclusion_marker: bool,
 ) -> Result<id, String> {
     let item: id = unsafe {
         let allocated: id = msg_send![class!(NSPasteboardItem), alloc];
@@ -186,9 +197,7 @@ fn create_pasteboard_item(
     if item == nil {
         return Err("failed to create NSPasteboardItem".to_string());
     }
-    let has_transient = entries
-        .iter()
-        .any(|(type_name, _)| type_name.as_str() == TRANSIENT_TYPE);
+    let has_exclusion_marker = entries_have_exclusion_marker(entries);
     let result = (|| -> Result<(), String> {
         for (type_name, bytes) in entries {
             let type_ns = ns_string(type_name)?;
@@ -201,8 +210,8 @@ fn create_pasteboard_item(
                 return Err(format!("failed to set clipboard data for type {type_name}"));
             }
         }
-        if add_transient_marker && !has_transient {
-            apply_marker(item, TRANSIENT_TYPE)?;
+        if add_exclusion_marker && !has_exclusion_marker {
+            apply_exclusion_markers(item)?;
         }
         Ok(())
     })();
@@ -297,9 +306,13 @@ fn snapshot_unlocked(pasteboard: id) -> Result<MacOsClipboardSnapshot, String> {
     if before != after {
         return Err("clipboard changed while taking snapshot".to_string());
     }
+    let exclude_from_history = items
+        .iter()
+        .any(|item| entries_have_exclusion_marker(&item.types));
     Ok(MacOsClipboardSnapshot {
         change_count: before,
         items,
+        exclude_from_history,
     })
 }
 
@@ -338,14 +351,13 @@ fn restore_snapshot_unlocked(
     pasteboard: id,
     snapshot: &MacOsClipboardSnapshot,
     expected_change_count: isize,
-    exclude_from_history: bool,
 ) -> Result<bool, String> {
     if read_change_count(pasteboard) != expected_change_count {
         return Ok(false);
     }
     let mut created = Vec::with_capacity(snapshot.items.len());
     for item in &snapshot.items {
-        match create_pasteboard_item(&item.types, exclude_from_history) {
+        match create_pasteboard_item(&item.types, snapshot.exclude_from_history) {
             Ok(object) => created.push(object),
             Err(err) => {
                 release_objects(&created);
@@ -385,7 +397,6 @@ fn write_with_snapshot_guard_unlocked(
                     pasteboard,
                     snapshot,
                     cleared_change_count,
-                    exclude_from_history,
                 ) {
                     Ok(true) => "; previous clipboard restored".to_string(),
                     Ok(false) => {
@@ -436,17 +447,11 @@ pub fn write_text(text: &str, exclude_from_history: bool) -> Result<isize, Strin
 pub fn restore_snapshot(
     snapshot: &MacOsClipboardSnapshot,
     expected_change_count: isize,
-    exclude_from_history: bool,
 ) -> Result<bool, String> {
     let _guard = lock_clipboard();
     let _pool = AutoreleasePool::new()?;
     let pasteboard = general_pasteboard()?;
-    restore_snapshot_unlocked(
-        pasteboard,
-        snapshot,
-        expected_change_count,
-        exclude_from_history,
-    )
+    restore_snapshot_unlocked(pasteboard, snapshot, expected_change_count)
 }
 
 pub fn copy_text(text: &str, exclude_from_history: bool) -> Result<(), String> {
@@ -494,12 +499,7 @@ where
     let restore_result = (|| -> Result<(), String> {
         let _guard = lock_clipboard();
         let pasteboard = general_pasteboard()?;
-        restore_snapshot_unlocked(
-            pasteboard,
-            &snapshot,
-            written_change_count,
-            exclude_from_history,
-        )?;
+        restore_snapshot_unlocked(pasteboard, &snapshot, written_change_count)?;
         Ok(())
     })();
 
@@ -510,5 +510,21 @@ where
         (Some(err), Err(restore_err)) => Err(format!(
             "failed to send paste keys: {err}; failed to restore clipboard: {restore_err}"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_exclusion_markers_in_entries() {
+        let transient = vec![(TRANSIENT_TYPE.to_string(), Vec::new())];
+        let concealed = vec![(CONCEALED_TYPE.to_string(), Vec::new())];
+        let plain = vec![(TEXT_TYPE.to_string(), b"hello".to_vec())];
+
+        assert!(entries_have_exclusion_marker(&transient));
+        assert!(entries_have_exclusion_marker(&concealed));
+        assert!(!entries_have_exclusion_marker(&plain));
     }
 }
