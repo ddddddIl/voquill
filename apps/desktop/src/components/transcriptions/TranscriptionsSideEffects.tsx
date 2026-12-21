@@ -1,3 +1,4 @@
+import { getCurrentHistoryRetentionLimit } from "../../actions/transcriptions.actions";
 import { useAsyncEffect } from "../../hooks/async.hooks";
 import { useOnExit } from "../../hooks/helper.hooks";
 import { getTranscriptionRepo } from "../../repos";
@@ -7,7 +8,9 @@ import { registerTranscriptions } from "../../utils/app.utils";
 
 export const TranscriptionsSideEffects = () => {
   useAsyncEffect(async () => {
-    const transcriptions = await getTranscriptionRepo().listTranscriptions();
+    const transcriptions = await getTranscriptionRepo().listTranscriptions({
+      limit: getCurrentHistoryRetentionLimit(),
+    });
     produceAppState((draft) => {
       registerTranscriptions(draft, transcriptions);
       draft.transcriptions.transcriptionIds = transcriptions.map((t) => t.id);

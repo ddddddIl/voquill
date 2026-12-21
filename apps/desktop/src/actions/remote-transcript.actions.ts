@@ -11,6 +11,7 @@ import {
   getMyUserPreferences,
 } from "../utils/user.utils";
 import { showSnackbar } from "./app.actions";
+import { pruneTranscriptions } from "./transcriptions.actions";
 
 export type RemoteFinalTextReceivedPayload = {
   senderDeviceId: string;
@@ -66,6 +67,8 @@ const storeRemoteTranscription = async ({
       ...draft.transcriptions.transcriptionIds.filter((id) => id !== stored.id),
     ];
   });
+
+  await pruneTranscriptions();
 };
 
 export const handleRemoteFinalTextReceived = async (

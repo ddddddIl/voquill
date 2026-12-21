@@ -1,10 +1,12 @@
-import type { Transcription } from "@voquill/types";
+import type { Transcription, UserPreferences } from "@voquill/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INITIAL_APP_STATE } from "../state/app.state";
 import { getAppState, setAppState } from "../store";
 import { FAILED_TRANSCRIPT_PLACEHOLDER } from "./transcribe.actions";
 import {
   findLatestSuccessfulTranscript,
+  getCurrentHistoryRetentionLimit,
+  pruneTranscriptions,
   retranscribeTranscription,
 } from "./transcriptions.actions";
 
@@ -13,11 +15,12 @@ const mocks = vi.hoisted(() => ({
   postProcessTranscript: vi.fn(),
   addWordsToCurrentUser: vi.fn(),
   updateTranscription: vi.fn(),
+  pruneTranscriptions: vi.fn(),
   history: [] as Transcription[],
 }));
 
-vi.mock(import("./transcribe.actions"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock("./transcribe.actions", () => ({
+  FAILED_TRANSCRIPT_PLACEHOLDER: "[Transcription Failed]",
   transcribeAudio: mocks.transcribeAudio,
   postProcessTranscript: mocks.postProcessTranscript,
 }));
@@ -33,6 +36,7 @@ vi.mock(import("../repos"), async (importOriginal) => ({
         sampleRate: 16_000,
       }),
       updateTranscription: mocks.updateTranscription,
+      pruneTranscriptions: mocks.pruneTranscriptions,
       listTranscriptions: async ({
         limit,
         offset,
@@ -127,5 +131,100 @@ describe("findLatestSuccessfulTranscript", () => {
   it("returns nothing when every entry failed", async () => {
     mocks.history = [transcription(FAILED_TRANSCRIPT_PLACEHOLDER)];
     expect(await findLatestSuccessfulTranscript()).toBeNull();
+  });
+});
+
+describe("getCurrentHistoryRetentionLimit", () => {
+  it("defaults to 20 when preferences are missing or invalid", () => {
+    expect(getCurrentHistoryRetentionLimit({ ...INITIAL_APP_STATE })).toBe(20);
+    expect(
+      getCurrentHistoryRetentionLimit({
+        ...INITIAL_APP_STATE,
+        userPrefs: {
+          historyRetentionLimit: "10",
+        } as unknown as UserPreferences,
+      }),
+    ).toBe(20);
+    expect(
+      getCurrentHistoryRetentionLimit({
+        ...INITIAL_APP_STATE,
+        userPrefs: {
+          historyRetentionLimit: Number.NaN,
+        } as unknown as UserPreferences,
+      }),
+    ).toBe(20);
+  });
+
+  it("reads and clamps the configured limit", () => {
+    const withLimit = (limit: number) => ({
+      ...INITIAL_APP_STATE,
+      userPrefs: { historyRetentionLimit: limit } as unknown as UserPreferences,
+    });
+
+    expect(getCurrentHistoryRetentionLimit(withLimit(50))).toBe(50);
+    expect(getCurrentHistoryRetentionLimit(withLimit(0))).toBe(1);
+    expect(getCurrentHistoryRetentionLimit(withLimit(5000))).toBe(1000);
+    expect(getCurrentHistoryRetentionLimit(withLimit(12.9))).toBe(12);
+  });
+});
+
+describe("pruneTranscriptions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.pruneTranscriptions.mockResolvedValue([]);
+    const base = transcription("base");
+    setAppState({
+      ...INITIAL_APP_STATE,
+      transcriptionById: {
+        a: { ...base, id: "a" },
+        b: { ...base, id: "b" },
+        c: { ...base, id: "c" },
+      },
+      transcriptions: {
+        ...INITIAL_APP_STATE.transcriptions,
+        transcriptionIds: ["a", "b", "c"],
+      },
+    });
+  });
+
+  it("removes deleted transcriptions from state", async () => {
+    mocks.pruneTranscriptions.mockResolvedValue(["a", "c"]);
+
+    await expect(pruneTranscriptions()).resolves.toEqual(["a", "c"]);
+
+    expect(mocks.pruneTranscriptions).toHaveBeenCalledWith(20);
+    expect(Object.keys(getAppState().transcriptionById)).toEqual(["b"]);
+    expect(getAppState().transcriptions.transcriptionIds).toEqual(["b"]);
+  });
+
+  it("uses the preference limit or an explicit max count", async () => {
+    setAppState({
+      ...getAppState(),
+      userPrefs: { historyRetentionLimit: 7 } as unknown as UserPreferences,
+    });
+
+    await pruneTranscriptions();
+    expect(mocks.pruneTranscriptions).toHaveBeenLastCalledWith(7);
+
+    await pruneTranscriptions(30);
+    expect(mocks.pruneTranscriptions).toHaveBeenLastCalledWith(30);
+
+    await pruneTranscriptions(5000);
+    expect(mocks.pruneTranscriptions).toHaveBeenLastCalledWith(1000);
+  });
+
+  it("logs and returns an empty list when pruning fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.pruneTranscriptions.mockRejectedValue(new Error("db error"));
+
+    await expect(pruneTranscriptions()).resolves.toEqual([]);
+
+    expect(errorSpy).toHaveBeenCalled();
+    expect(Object.keys(getAppState().transcriptionById)).toHaveLength(3);
+    expect(getAppState().transcriptions.transcriptionIds).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
   });
 });

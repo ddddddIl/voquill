@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { getCurrentHistoryRetentionLimit } from "../../actions/transcriptions.actions";
 import { refreshCurrentUser } from "../../actions/user.actions";
 import { useAsyncEffect } from "../../hooks/async.hooks";
 import { getTranscriptionRepo } from "../../repos";
@@ -28,7 +29,9 @@ export const HomeSideEffects = () => {
   useAsyncEffect(async () => {
     const [, transcriptions] = await Promise.all([
       refresh(),
-      getTranscriptionRepo().listTranscriptions(),
+      getTranscriptionRepo().listTranscriptions({
+        limit: getCurrentHistoryRetentionLimit(),
+      }),
     ]);
     produceAppState((draft) => {
       registerTranscriptions(draft, transcriptions);
