@@ -53,12 +53,16 @@ import {
   mergeTranscriptions,
   splitAudioTranscription,
 } from "../utils/transcribe.utils";
+import { getEffectiveTranscriptionOptions } from "../utils/transcription-options.utils";
+import { getTranscriptionRetryDelayMs } from "../utils/transcription-retry.utils";
 import {
   closeSocket,
   STREAM_CONNECT_TIMEOUT_MS,
   waitForUploadDrain,
 } from "../utils/websocket.utils";
 import { BaseRepo } from "./base.repo";
+
+const SEGMENT_OVERLAP_DURATION_SEC = 5;
 
 type TranscriptionOptionsPayload = {
   model: LocalWhisperModel;
@@ -95,23 +99,9 @@ export type TranscribeSegmentInput = {
 };
 
 export abstract class BaseTranscribeAudioRepo extends BaseRepo {
-  /**
-   * Maximum duration in seconds for a single audio segment.
-   * Override in child classes based on provider limits.
-   */
-  protected abstract getSegmentDurationSec(): number;
-
-  /**
-   * Overlap duration in seconds between consecutive segments.
-   * Helps ensure transcription continuity at segment boundaries.
-   */
-  protected abstract getOverlapDurationSec(): number;
-
-  /**
-   * Number of concurrent transcription requests to run.
-   * API providers may allow more parallelism, local inference typically 1.
-   */
-  protected abstract getBatchChunkCount(): number;
+  protected getSegmentDurationSec(): number {
+    return getEffectiveTranscriptionOptions(getAppState()).maxSegmentSeconds;
+  }
 
   /**
    * Internal method to transcribe a single audio segment.
@@ -120,6 +110,32 @@ export abstract class BaseTranscribeAudioRepo extends BaseRepo {
   protected abstract transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput>;
+
+  private async transcribeSegmentWithRetry(
+    input: TranscribeSegmentInput,
+    maxAttempts: number,
+  ): Promise<TranscribeAudioOutput> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await abortable(this.transcribeSegment(input), input.signal);
+      } catch (error) {
+        if (
+          attempt >= maxAttempts ||
+          input.signal?.aborted ||
+          error instanceof TranscriptionUnsupportedError
+        ) {
+          throw error;
+        }
+
+        const delayMs = getTranscriptionRetryDelayMs(error, attempt);
+        getLogger().warning(
+          `Transcription segment attempt ${attempt}/${maxAttempts} failed, retrying in ${delayMs}ms`,
+          error,
+        );
+        await abortableDelay(delayMs, input.signal);
+      }
+    }
+  }
 
   /**
    * Transcribes audio, automatically splitting long audio into segments
@@ -135,21 +151,23 @@ export abstract class BaseTranscribeAudioRepo extends BaseRepo {
       return { text: "", metadata: null };
     }
 
+    const { concurrency, maxAttempts } =
+      getEffectiveTranscriptionOptions(getAppState());
     const segmentDurationSec = this.getSegmentDurationSec();
     const segmentSampleCount = Math.floor(
       input.sampleRate * segmentDurationSec,
     );
 
     const transcribeSegment = (samples: Float32Array) =>
-      abortable(
-        this.transcribeSegment({
+      this.transcribeSegmentWithRetry(
+        {
           samples,
           sampleRate: input.sampleRate,
           prompt: input.prompt,
           language: input.language,
           signal: input.signal,
-        }),
-        input.signal,
+        },
+        maxAttempts,
       );
 
     // If audio fits in a single segment, transcribe directly
@@ -157,12 +175,17 @@ export abstract class BaseTranscribeAudioRepo extends BaseRepo {
       return transcribeSegment(floatSamples);
     }
 
+    const overlapDurationSec =
+      segmentDurationSec > SEGMENT_OVERLAP_DURATION_SEC
+        ? SEGMENT_OVERLAP_DURATION_SEC
+        : 0;
+
     // Split into overlapping segments
     const segments = splitAudioTranscription({
       sampleRate: input.sampleRate,
       samples: floatSamples,
       segmentDurationSec,
-      overlapDurationSec: this.getOverlapDurationSec(),
+      overlapDurationSec,
     });
 
     // Create promise factories for batched execution
@@ -171,10 +194,7 @@ export abstract class BaseTranscribeAudioRepo extends BaseRepo {
     );
 
     // Execute in batches
-    const results = await batchAsync(
-      this.getBatchChunkCount(),
-      transcriptionTasks,
-    );
+    const results = await batchAsync(concurrency, transcriptionTasks);
 
     // Merge transcription texts
     const transcriptionTexts = results.map((r) => r.text);
@@ -217,34 +237,12 @@ export class UnsupportedTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     return Number.POSITIVE_INFINITY;
   }
 
-  protected getOverlapDurationSec(): number {
-    return 0;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 1;
-  }
-
   protected async transcribeSegment(): Promise<TranscribeAudioOutput> {
     throw new TranscriptionUnsupportedError(this.provider);
   }
 }
 
 export class LocalTranscribeAudioRepo extends BaseTranscribeAudioRepo {
-  // Local whisper can handle longer segments, but 60s is a safe default
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // Local inference is single-threaded, process one at a time
-  protected getBatchChunkCount(): number {
-    return 1;
-  }
-
   private resolveTranscriptionOptions(): TranscriptionOptionsPayload {
     const state = getAppState();
     const { device, modelSize } = state.settings.aiTranscription;
@@ -284,20 +282,6 @@ export class LocalTranscribeAudioRepo extends BaseTranscribeAudioRepo {
 }
 
 export class CloudTranscribeAudioRepo extends BaseTranscribeAudioRepo {
-  // Cloud uses Groq under the hood, 60s segments are safe
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // Allow some parallelism for cloud requests
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -336,20 +320,6 @@ export class GroqTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     this.model = (model as TranscriptionModel) ?? "whisper-large-v3-turbo";
   }
 
-  // Groq has 25MB limit, 60s segments are well within that
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // Groq can handle parallel requests
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -383,20 +353,6 @@ export class OpenAITranscribeAudioRepo extends BaseTranscribeAudioRepo {
     super();
     this.openaiApiKey = apiKey;
     this.model = (model as OpenAITranscriptionModel) ?? "whisper-1";
-  }
-
-  // OpenAI has 25MB limit, 60s segments are well within that
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // OpenAI can handle parallel requests
-  protected getBatchChunkCount(): number {
-    return 3;
   }
 
   protected async transcribeSegment(
@@ -440,18 +396,6 @@ export class OpenRouterTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     this.providerRouting = providerRouting;
   }
 
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -488,20 +432,6 @@ export class AldeaTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     this.aldeaApiKey = apiKey;
   }
 
-  // Conservative segment duration for Aldea
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // Allow some parallelism for API requests
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -531,18 +461,6 @@ export class ElevenLabsTranscribeAudioRepo extends BaseTranscribeAudioRepo {
   constructor(apiKey: string) {
     super();
     this.apiKey = apiKey;
-  }
-
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
   }
 
   protected async transcribeSegment(
@@ -584,18 +502,6 @@ export class AssemblyAITranscribeAudioRepo extends BaseTranscribeAudioRepo {
   constructor(apiKey: string) {
     super();
     this.apiKey = apiKey;
-  }
-
-  protected getSegmentDurationSec(): number {
-    return 600;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 2;
   }
 
   private async request<T>(
@@ -689,18 +595,6 @@ export class DeepgramTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     this.model = model ?? "nova-3";
   }
 
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -733,18 +627,6 @@ export class XaiTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     super();
     this.apiKey = apiKey;
     this.model = (model as XaiTranscriptionModel) ?? "grok-stt";
-  }
-
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
   }
 
   protected async transcribeSegment(
@@ -781,20 +663,6 @@ export class AzureTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     this.azureRegion = region;
   }
 
-  // Continuous recognition handles long audio; segments only bound memory.
-  protected getSegmentDurationSec(): number {
-    return 300;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  // Azure can handle parallel requests
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -826,18 +694,6 @@ export class GeminiTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     super();
     this.geminiApiKey = apiKey;
     this.model = (model as GeminiTranscriptionModel) ?? "gemini-2.5-flash";
-  }
-
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
   }
 
   protected async transcribeSegment(
@@ -873,18 +729,6 @@ export class SpeachesTranscribeAudioRepo extends BaseTranscribeAudioRepo {
     super();
     this.baseUrl = baseUrl;
     this.model = model;
-  }
-
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
   }
 
   protected async transcribeSegment(
@@ -931,18 +775,6 @@ export class OpenAICompatibleTranscribeAudioRepo extends BaseTranscribeAudioRepo
     this.providerRouting = providerRouting;
   }
 
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -972,18 +804,6 @@ export class OpenAICompatibleTranscribeAudioRepo extends BaseTranscribeAudioRepo
 }
 
 export class EnterpriseTranscribeAudioRepo extends BaseTranscribeAudioRepo {
-  protected getSegmentDurationSec(): number {
-    return 60;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 5;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 3;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {
@@ -1013,18 +833,6 @@ export class EnterpriseTranscribeAudioRepo extends BaseTranscribeAudioRepo {
 }
 
 export class NewServerTranscribeAudioRepo extends BaseTranscribeAudioRepo {
-  protected getSegmentDurationSec(): number {
-    return 300;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return 0;
-  }
-
-  protected getBatchChunkCount(): number {
-    return 1;
-  }
-
   protected async transcribeSegment(
     input: TranscribeSegmentInput,
   ): Promise<TranscribeAudioOutput> {

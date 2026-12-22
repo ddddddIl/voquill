@@ -1,3 +1,4 @@
+import { OpenRouterHttpError } from "@voquill/voice-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FakeWebSocket,
@@ -7,6 +8,11 @@ import {
 const tauriFetch = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/plugin-http", () => ({ fetch: tauriFetch }));
+vi.mock(
+  "../utils/log.utils",
+  async () =>
+    (await import("../sessions/streaming-session.fakes")).logUtilsMock,
+);
 vi.mock(import("../utils/new-server.utils"), async (importOriginal) => ({
   ...(await importOriginal()),
   getNewServerIdToken: async () => "id-token",
@@ -19,8 +25,10 @@ import {
   BaseTranscribeAudioRepo,
   DeepgramTranscribeAudioRepo,
   NewServerTranscribeAudioRepo,
+  TranscriptionUnsupportedError,
   TranscribeAudioOutput,
   TranscribeSegmentInput,
+  UnsupportedTranscribeAudioRepo,
 } from "./transcribe-audio.repo";
 
 /**
@@ -33,27 +41,12 @@ class MockTranscribeAudioRepo extends BaseTranscribeAudioRepo {
   public maxConcurrentCalls = 0;
 
   constructor(
-    private segmentDuration: number = 10,
-    private overlapDuration: number = 2,
-    private batchSize: number = 2,
     private transcriptGenerator?: (
       input: TranscribeSegmentInput,
       index: number,
     ) => string,
   ) {
     super();
-  }
-
-  protected getSegmentDurationSec(): number {
-    return this.segmentDuration;
-  }
-
-  protected getOverlapDurationSec(): number {
-    return this.overlapDuration;
-  }
-
-  protected getBatchChunkCount(): number {
-    return this.batchSize;
   }
 
   protected async transcribeSegment(
@@ -89,9 +82,66 @@ class MockTranscribeAudioRepo extends BaseTranscribeAudioRepo {
   }
 }
 
+type SegmentHandler = (
+  input: TranscribeSegmentInput,
+) => Promise<TranscribeAudioOutput> | TranscribeAudioOutput;
+
+class HandlerTranscribeAudioRepo extends BaseTranscribeAudioRepo {
+  public calls: TranscribeSegmentInput[] = [];
+
+  constructor(private handler: SegmentHandler) {
+    super();
+  }
+
+  protected async transcribeSegment(
+    input: TranscribeSegmentInput,
+  ): Promise<TranscribeAudioOutput> {
+    this.calls.push(input);
+    return this.handler(input);
+  }
+}
+
+const mockMetadata = {
+  inferenceDevice: "Mock Device",
+  modelSize: "mock",
+  transcriptionMode: "local" as const,
+};
+
 // Helper to create samples of a specific duration
 const createSamples = (durationSec: number, sampleRate: number): Float32Array =>
   new Float32Array(Math.floor(durationSec * sampleRate));
+
+const createTrackedSamples = (
+  durationSec: number,
+  sampleRate: number,
+): Float32Array => {
+  const samples = createSamples(durationSec, sampleRate);
+  for (let i = 0; i < samples.length; i += 1) {
+    samples[i] = i / samples.length;
+  }
+  return samples;
+};
+
+const getSegmentStartSec = (
+  input: TranscribeSegmentInput,
+  totalDurationSec: number,
+): number => Math.round((input.samples[0] ?? 0) * totalDurationSec);
+
+const configureTranscription = ({
+  segmentSeconds = 10,
+  concurrency = 1,
+  maxAttempts = 1,
+}: {
+  segmentSeconds?: number;
+  concurrency?: number;
+  maxAttempts?: number;
+} = {}) => {
+  const state = structuredClone(INITIAL_APP_STATE);
+  state.local.transcriptionMaxSegmentSeconds = segmentSeconds;
+  state.local.transcriptionConcurrency = concurrency;
+  state.local.transcriptionMaxAttempts = maxAttempts;
+  setAppState(state, true);
+};
 
 const resetStore = () => {
   setAppState(structuredClone(INITIAL_APP_STATE), true);
@@ -102,6 +152,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   resetStore();
 });
@@ -109,9 +160,10 @@ afterEach(() => {
 describe("BaseTranscribeAudioRepo", () => {
   describe("short audio (no splitting)", () => {
     it("should transcribe directly when audio fits in one segment", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      const samples = createSamples(5, sampleRate); // 5 seconds < 10 second segment
+      const samples = createSamples(5, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
@@ -121,9 +173,10 @@ describe("BaseTranscribeAudioRepo", () => {
     });
 
     it("should transcribe directly when audio equals segment duration", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      const samples = createSamples(10, sampleRate); // exactly 10 seconds
+      const samples = createSamples(10, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
@@ -134,25 +187,26 @@ describe("BaseTranscribeAudioRepo", () => {
 
   describe("long audio (with splitting)", () => {
     it("should split audio into overlapping segments", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 3);
+      configureTranscription({ segmentSeconds: 10, concurrency: 3 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      // 25 seconds of audio with 10s segments and 2s overlap (step = 8s)
-      // Segments: 0-10s, 8-18s, 16-25s
-      const samples = createSamples(25, sampleRate);
+      // 23 seconds with 10s segments and fixed 5s overlap (step = 5s)
+      // Segments: 0-10s, 5-15s, 10-20s, 15-23s
+      const samples = createSamples(23, sampleRate);
 
       await repo.transcribeAudio({ samples, sampleRate });
 
-      expect(repo.segmentCalls).toHaveLength(3);
+      expect(repo.segmentCalls).toHaveLength(4);
 
-      // Verify segment sizes
-      expect(repo.segmentCalls[0]?.samples.length).toBe(sampleRate * 10); // full segment
-      expect(repo.segmentCalls[1]?.samples.length).toBe(sampleRate * 10); // full segment
-      expect(repo.segmentCalls[2]?.samples.length).toBe(sampleRate * 9); // truncated (16-25s)
+      expect(repo.segmentCalls[0]?.samples.length).toBe(sampleRate * 10);
+      expect(repo.segmentCalls[1]?.samples.length).toBe(sampleRate * 10);
+      expect(repo.segmentCalls[2]?.samples.length).toBe(sampleRate * 10);
+      expect(repo.segmentCalls[3]?.samples.length).toBe(sampleRate * 8);
     });
 
     it("should merge transcriptions with overlap detection", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 3, (_input, index) => {
-        // Simulate overlapping transcriptions
+      configureTranscription({ segmentSeconds: 10, concurrency: 1 });
+      const repo = new MockTranscribeAudioRepo((_input, index) => {
         const transcripts = [
           "The quick brown fox",
           "brown fox jumps over",
@@ -161,7 +215,9 @@ describe("BaseTranscribeAudioRepo", () => {
         return transcripts[index] ?? "";
       });
       const sampleRate = 16000;
-      const samples = createSamples(25, sampleRate);
+      // 16 seconds with 10s segments and 5s overlap (step = 5s):
+      // 0-10s, 5-15s, 10-16s → 3 segments
+      const samples = createSamples(16, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
@@ -169,12 +225,13 @@ describe("BaseTranscribeAudioRepo", () => {
     });
 
     it("should concatenate when no overlap is detected", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 3, (_input, index) => {
+      configureTranscription({ segmentSeconds: 10, concurrency: 1 });
+      const repo = new MockTranscribeAudioRepo((_input, index) => {
         const transcripts = ["Hello world", "Goodbye moon", "See you later"];
         return transcripts[index] ?? "";
       });
       const sampleRate = 16000;
-      const samples = createSamples(25, sampleRate);
+      const samples = createSamples(16, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
@@ -183,48 +240,51 @@ describe("BaseTranscribeAudioRepo", () => {
   });
 
   describe("batching behavior", () => {
-    it("should respect batch size for concurrent calls", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2); // batch size = 2
+    it("should respect concurrency for concurrent calls", async () => {
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      // 35 seconds with 10s segments and 2s overlap (step = 8s):
-      // 0-10s, 8-18s, 16-26s, 24-34s, 32-35s → 5 segments
+      // 35 seconds with 10s segments and 5s overlap (step = 5s):
+      // 0-10s, 5-15s, 10-20s, 15-25s, 20-30s, 25-35s → 6 segments
       const samples = createSamples(35, sampleRate);
 
       await repo.transcribeAudio({ samples, sampleRate });
 
-      expect(repo.segmentCalls).toHaveLength(5);
-      // Max concurrent should not exceed batch size
-      expect(repo.maxConcurrentCalls).toBeLessThanOrEqual(2);
+      expect(repo.segmentCalls).toHaveLength(6);
+      expect(repo.maxConcurrentCalls).toBe(2);
     });
 
-    it("should process single-threaded with batch size 1", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 1); // batch size = 1
+    it("should process single-threaded with concurrency 1", async () => {
+      configureTranscription({ segmentSeconds: 10, concurrency: 1 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
       const samples = createSamples(35, sampleRate);
 
       await repo.transcribeAudio({ samples, sampleRate });
 
+      expect(repo.segmentCalls).toHaveLength(6);
       expect(repo.maxConcurrentCalls).toBe(1);
     });
 
-    it("should allow higher parallelism with larger batch size", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 4); // batch size = 4
+    it("should allow higher parallelism with larger concurrency", async () => {
+      configureTranscription({ segmentSeconds: 10, concurrency: 4 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      // 26 seconds with 10s segments and 2s overlap (step = 8s):
-      // 0-10s, 8-18s, 16-26s → 3 segments (all fit in one batch)
-      const samples = createSamples(26, sampleRate);
+      // 16 seconds with 10s segments and 5s overlap (step = 5s):
+      // 0-10s, 5-15s, 10-16s → 3 segments (all fit in one batch)
+      const samples = createSamples(16, sampleRate);
 
       await repo.transcribeAudio({ samples, sampleRate });
 
       expect(repo.segmentCalls).toHaveLength(3);
-      // With 3 segments and batch size 4, all should run concurrently
       expect(repo.maxConcurrentCalls).toBe(3);
     });
   });
 
   describe("edge cases", () => {
     it("should handle empty samples", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
 
       const result = await repo.transcribeAudio({
         samples: new Float32Array(0),
@@ -236,7 +296,8 @@ describe("BaseTranscribeAudioRepo", () => {
     });
 
     it("should handle null/undefined samples", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
 
       const result = await repo.transcribeAudio({
         samples: null,
@@ -248,9 +309,10 @@ describe("BaseTranscribeAudioRepo", () => {
     });
 
     it("should pass prompt and language to each segment", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
-      const samples = createSamples(25, sampleRate); // 3 segments
+      const samples = createSamples(25, sampleRate); // 4 segments
 
       await repo.transcribeAudio({
         samples,
@@ -259,7 +321,7 @@ describe("BaseTranscribeAudioRepo", () => {
         language: "en",
       });
 
-      expect(repo.segmentCalls).toHaveLength(3);
+      expect(repo.segmentCalls).toHaveLength(4);
       for (const call of repo.segmentCalls) {
         expect(call.prompt).toBe("technical terms");
         expect(call.language).toBe("en");
@@ -267,25 +329,21 @@ describe("BaseTranscribeAudioRepo", () => {
     });
 
     it("should return metadata from first segment", async () => {
-      const repo = new MockTranscribeAudioRepo(10, 2, 2);
+      configureTranscription({ segmentSeconds: 10, concurrency: 2 });
+      const repo = new MockTranscribeAudioRepo();
       const sampleRate = 16000;
       const samples = createSamples(25, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
-      expect(result.metadata).toEqual({
-        inferenceDevice: "Mock Device",
-        modelSize: "mock",
-        transcriptionMode: "local",
-      });
+      expect(result.metadata).toEqual(mockMetadata);
     });
   });
 
   describe("realistic scenario", () => {
     it("should handle 2-minute audio with realistic settings", async () => {
-      // Simulate API-like settings: 60s segments, 5s overlap, batch of 3
-      const repo = new MockTranscribeAudioRepo(60, 5, 3, (_input, index) => {
-        // Simulate realistic overlapping speech
+      configureTranscription({ segmentSeconds: 60, concurrency: 3 });
+      const repo = new MockTranscribeAudioRepo((_input, index) => {
         const transcripts = [
           "In the beginning there was silence and then came the sound",
           "came the sound of voices speaking softly in the distance",
@@ -294,7 +352,7 @@ describe("BaseTranscribeAudioRepo", () => {
         return transcripts[index] ?? `segment ${index}`;
       });
       const sampleRate = 16000;
-      const samples = createSamples(120, sampleRate); // 2 minutes
+      const samples = createSamples(120, sampleRate);
 
       const result = await repo.transcribeAudio({ samples, sampleRate });
 
@@ -302,10 +360,309 @@ describe("BaseTranscribeAudioRepo", () => {
       // 0-60s, 55-115s, 110-120s
       expect(repo.segmentCalls).toHaveLength(3);
 
-      // Verify overlap merging worked
       expect(result.text).toBe(
         "In the beginning there was silence and then came the sound of voices speaking softly in the distance growing louder with each passing moment",
       );
+    });
+  });
+
+  describe("segment retries", () => {
+    const createInFlightBudgetError = () =>
+      new OpenRouterHttpError(
+        `OpenRouter transcription failed (402): ${JSON.stringify({
+          error: {
+            message:
+              "This request would exceed your available credits given your current in-flight requests.",
+            code: 402,
+            metadata: {
+              reason: "in_flight_budget_exhausted",
+              headers: { "Retry-After": "120" },
+            },
+          },
+        })}`,
+        402,
+      );
+
+    it("retries only the failed segment and merges all segments in order", async () => {
+      vi.useFakeTimers();
+      configureTranscription({
+        segmentSeconds: 10,
+        concurrency: 1,
+        maxAttempts: 3,
+      });
+
+      const attemptsByStart = new Map<number, number>();
+      const repo = new HandlerTranscribeAudioRepo((input) => {
+        const startSec = getSegmentStartSec(input, 16);
+        const attempt = (attemptsByStart.get(startSec) ?? 0) + 1;
+        attemptsByStart.set(startSec, attempt);
+        if (startSec === 10 && attempt < 3) {
+          throw createInFlightBudgetError();
+        }
+        const textByStart: Record<number, string> = {
+          0: "alpha",
+          5: "bravo",
+          10: "charlie",
+        };
+        return {
+          text: textByStart[startSec] ?? "unknown",
+          metadata: mockMetadata,
+        };
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createTrackedSamples(16, 16000),
+        sampleRate: 16000,
+      });
+      const assertion = expect(pending).resolves.toMatchObject({
+        text: "alpha bravo charlie",
+      });
+
+      await vi.runAllTimersAsync();
+      await assertion;
+
+      expect(attemptsByStart.get(0)).toBe(1);
+      expect(attemptsByStart.get(5)).toBe(1);
+      expect(attemptsByStart.get(10)).toBe(3);
+    });
+
+    it.each([
+      [
+        "400",
+        new OpenRouterHttpError(
+          "OpenRouter transcription failed (400): bad request",
+          400,
+        ),
+      ],
+      [
+        "401",
+        new OpenRouterHttpError(
+          "OpenRouter transcription failed (401): unauthorized",
+          401,
+        ),
+      ],
+      [
+        "500",
+        new OpenRouterHttpError(
+          "OpenRouter transcription failed (500): server error",
+          500,
+        ),
+      ],
+      ["network", new TypeError("Failed to fetch")],
+    ])(
+      "retries %s errors until maxAttempts is reached",
+      async (_label, error) => {
+        vi.useFakeTimers();
+        configureTranscription({ segmentSeconds: 10, maxAttempts: 3 });
+        let attempts = 0;
+        const repo = new HandlerTranscribeAudioRepo(() => {
+          attempts += 1;
+          throw error;
+        });
+
+        const pending = repo.transcribeAudio({
+          samples: createSamples(5, 16000),
+          sampleRate: 16000,
+        });
+        const assertion = expect(pending).rejects.toThrow(error.message);
+
+        await vi.runAllTimersAsync();
+        await assertion;
+
+        expect(attempts).toBe(3);
+      },
+    );
+
+    it("uses retryAfterMs for the retry delay", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 2 });
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new OpenRouterHttpError("rate limited", 429, 4_000);
+        }
+        return { text: "ok", metadata: mockMetadata };
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+      });
+      const assertion = expect(pending).resolves.toMatchObject({ text: "ok" });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await assertion;
+      expect(attempts).toBe(2);
+    });
+
+    it("clamps the retry delay to 10 seconds", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 2 });
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new OpenRouterHttpError("rate limited", 429, 120_000);
+        }
+        return { text: "ok", metadata: mockMetadata };
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+      });
+      const assertion = expect(pending).resolves.toMatchObject({ text: "ok" });
+
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await assertion;
+      expect(attempts).toBe(2);
+    });
+
+    it("backs off by 1500ms per attempt when no retry-after is provided", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 3 });
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        if (attempts < 3) {
+          throw new Error("boom");
+        }
+        return { text: "ok", metadata: mockMetadata };
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+      });
+      const assertion = expect(pending).resolves.toMatchObject({ text: "ok" });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_499);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(2);
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(attempts).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await assertion;
+      expect(attempts).toBe(3);
+    });
+
+    it("stops retrying when the caller aborts during an attempt", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 3 });
+      const controller = new AbortController();
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        return new Promise<TranscribeAudioOutput>(() => {});
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+        signal: controller.signal,
+      });
+      const assertion = expect(pending).rejects.toThrow("Cancelled");
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+
+      controller.abort();
+      await assertion;
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(attempts).toBe(1);
+    });
+
+    it("stops retrying when the caller aborts during the retry delay", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 3 });
+      const controller = new AbortController();
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        throw new Error("boom");
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+        signal: controller.signal,
+      });
+      const assertion = expect(pending).rejects.toThrow("Cancelled");
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+
+      controller.abort();
+      await assertion;
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(attempts).toBe(1);
+    });
+
+    it("does not retry TranscriptionUnsupportedError", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ maxAttempts: 3 });
+      const repo = new UnsupportedTranscribeAudioRepo("ollama");
+
+      await expect(
+        repo.transcribeAudio({
+          samples: createSamples(5, 16000),
+          sampleRate: 16000,
+        }),
+      ).rejects.toThrow(TranscriptionUnsupportedError);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("does not retry when maxAttempts is 1", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 1 });
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        throw new Error("boom");
+      });
+
+      await expect(
+        repo.transcribeAudio({
+          samples: createSamples(5, 16000),
+          sampleRate: 16000,
+        }),
+      ).rejects.toThrow("boom");
+      expect(attempts).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("stops after maxAttempts total attempts", async () => {
+      vi.useFakeTimers();
+      configureTranscription({ segmentSeconds: 10, maxAttempts: 2 });
+      let attempts = 0;
+      const repo = new HandlerTranscribeAudioRepo(() => {
+        attempts += 1;
+        throw new Error("boom");
+      });
+
+      const pending = repo.transcribeAudio({
+        samples: createSamples(5, 16000),
+        sampleRate: 16000,
+      });
+      const assertion = expect(pending).rejects.toThrow("boom");
+
+      await vi.runAllTimersAsync();
+      await assertion;
+
+      expect(attempts).toBe(2);
     });
   });
 });
@@ -432,6 +789,11 @@ describe("AssemblyAITranscribeAudioRepo", () => {
   });
 
   it("throws when AssemblyAI reports a transcription error", async () => {
+    configureTranscription({
+      segmentSeconds: 60,
+      concurrency: 1,
+      maxAttempts: 1,
+    });
     tauriFetch
       .mockResolvedValueOnce(jsonResponse({ upload_url: "https://cdn/a.wav" }))
       .mockResolvedValueOnce(
@@ -519,6 +881,11 @@ describe("NewServerTranscribeAudioRepo", () => {
   });
 
   it("fails once the upload stops draining", async () => {
+    configureTranscription({
+      segmentSeconds: 60,
+      concurrency: 1,
+      maxAttempts: 1,
+    });
     const { result, socket } = await startUpload();
     await vi.advanceTimersByTimeAsync(1_000);
     socket.bufferedAmount -= 100_000;
@@ -529,6 +896,11 @@ describe("NewServerTranscribeAudioRepo", () => {
   });
 
   it("fails when the server does not answer after receiving everything", async () => {
+    configureTranscription({
+      segmentSeconds: 60,
+      concurrency: 1,
+      maxAttempts: 1,
+    });
     const { result, socket } = await startUpload();
     socket.bufferedAmount = 0;
     await vi.advanceTimersByTimeAsync(250);
