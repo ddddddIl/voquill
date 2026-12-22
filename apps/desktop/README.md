@@ -84,10 +84,11 @@ src-tauri/
 Compared with `upstream/main`, this desktop app includes:
 
 - **Pure mode**: local-only mode that materializes a local user, hides cloud/account/paywall UI, blocks cloud sync/remote I/O/telemetry/reporting, guards enterprise/onboarding routes, and defers Firebase Auth initialization.
-- **OpenRouter audio transcription**: model picker, provider routing, zero data retention (`zdr`) privacy setting, OpenAI-compatible routing/cancellation support, HTTPS enforcement for OpenRouter endpoints, single-layer retry handling, and whitespace-safe API key updates.
+- **OpenRouter audio transcription**: model picker, provider routing, zero data retention (`zdr`) privacy setting, OpenAI-compatible routing/cancellation support, HTTPS enforcement for OpenRouter endpoints, single-layer retry handling, whitespace-safe API key updates, and clearer `402` `in_flight_budget_exhausted` hints while preserving the original response payload.
+- **Segmented transcription & per-segment retries**: global local settings in More Settings (`transcription-options.utils.ts`) for concurrency (`1–10`, default `1`), max segment duration (`10–3600` seconds, default `60`, fixed `5`-second overlap), and max attempts (`1–10`, default `3`). Uses shared retry-delay parsing (`transcription-retry.utils.ts`) with backoff while preserving completed segments, removes whole-recording retries in `recoverable-transcription-session.ts` and hidden retries in `packages/voice-ai` providers and `enterprise/gateway` STT calls, and forwards `AbortSignal`.
 - **Multi-mode text insertion & safe clipboard**: per-app and global output policies (`074_output_insertion_modes.sql` with read-layer legacy compatibility), cross-platform clipboard transactions with snapshot restoration, raw exclusion marker preservation, and transaction locking, five newline modes for simulated typing, deterministic app target IDs, and non-blocking insertion-failure toasts.
 - **History retention limit**: configurable limit in More Settings (`075_history_retention_limit.sql`) backed by unified transcription history cleanup, safe skipping when preferences are unknown, path-traversal validation, and transactional delete ordering.
-- **Full desktop localization**: TypeScript-driven system tray labels, collision-free short-hash truncation in `formatjs-id`, and complete `react-intl` coverage across all 10 locales (`1,142` keys each).
+- **Full desktop localization**: TypeScript-driven system tray labels, collision-free short-hash truncation in `formatjs-id`, complete `react-intl` coverage across all 10 locales (`1,148` keys each), and automated consistency checks in `src/i18n/locales.test.ts`.
 
 ## Internationalization
 
@@ -104,6 +105,7 @@ pnpm run i18n             # Extract and sync in one step
 1. Use `<FormattedMessage defaultMessage="..." />` or `useIntl()` in components
 2. Run `pnpm run i18n` to update `src/i18n/locales/en.json` and propagate keys to other locales
 3. Add translations to each locale file
+4. Run `pnpm run test:unit` (includes `src/i18n/locales.test.ts`, which checks source extraction parity, key sync, non-empty values, and matching placeholders)
 
 ## Testing
 

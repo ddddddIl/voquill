@@ -35,6 +35,7 @@ Voquill is an open-source, cross-platform AI voice typing app that lets you dict
 
 - Voice input everywhere: overlay, hotkeys, and system integrations work across macOS, Windows, and Linux.
 - Choose your engine: run Whisper locally (with optional GPU acceleration) or point to a cloud provider of your choice, including OpenRouter with provider routing and zero data retention options.
+- Configurable segmented transcription: adjust concurrency, max segment duration, and per-segment retries with backoff while keeping completed segments and forwarding abort signals.
 - Multi-mode text insertion: safe clipboard transactions with snapshot restore and privacy exclusion markers, simulated typing with five newline modes, and platform-aware input routing.
 - AI text cleanup: remove filler words and false starts automatically.
 - Personal dictionary: create glossary terms and replacement rules so recurring names and phrases stay accurate.
@@ -58,8 +59,16 @@ This repository (`ddddddIl/voquill`) is maintained as a fork of [`voquill/voquil
 - Unified OpenRouter transcription handling across `packages/voice-ai` and `apps/desktop`, forwarding `provider` routing and zero data retention (`zdr`) settings, including for OpenAI-compatible endpoints pointing at OpenRouter.
 - Rejected plaintext `http` URLs for OpenRouter endpoints and propagated `AbortSignal` through transcription requests so cancellations abort in-flight calls.
 - Restored OpenAI SDK default retry behavior for streaming/direct clients while passing `maxRetries: 0` on outer-retried paths to avoid double retries, and filtered whitespace-only values in `api_key_update`.
+- Added clear guidance to OpenRouter `402` `in_flight_budget_exhausted` responses while preserving the original error payload, advising users to wait for in-flight requests to finish or add credits.
 - Added and refined `OpenRouterModelPicker` and `OpenRouterProviderRouting` components (including reactive favorite toggling, ZDR toggle, and checkbox-based data collection setting).
 - Added `packages/voice-ai/vitest.config.ts`, expanded OpenRouter/OpenAI and repo unit tests, and updated `.github/workflows/test-desktop-unit.yml`.
+
+### Segmented Transcription & Per-Segment Retries
+
+- Added global local transcription options in `MoreSettingsDialog` backed by `local.state.ts` and `transcription-options.utils.ts`: concurrency (`1–10`, default `1`), max segment duration (`10–3600` seconds, default `60`, with a fixed `5`-second segment overlap), and max attempts (`1–10`, default `3`).
+- Replaced provider-specific hardcoded segment settings in `BaseTranscribeAudioRepo` with unified concurrent segmentation and bounded per-segment retries using backoff (`transcription-retry.utils.ts`), preserving already-completed segments.
+- Consolidated retry control into per-segment retries by removing whole-recording retries from `recoverable-transcription-session.ts` (keeping streaming fallback, timeout, and cancellation handling) and removing hidden retries inside `packages/voice-ai` transcription providers and `enterprise/gateway` STT calls, while forwarding `AbortSignal` to providers.
+- Updated desktop transcription integration tests and `docs/local-model-integration.md`, and added `packages/voice-ai/test/transcription-single-request.test.ts` to verify single-request provider behavior.
 
 ### Multi-Mode Text Insertion & Safe Clipboard Transactions
 
@@ -72,7 +81,7 @@ This repository (`ddddddIl/voquill`) is maintained as a fork of [`voquill/voquil
 
 - Moved system tray menu labels to TypeScript-driven `react-intl` localization (`system/tray.rs` and updated bindings), switched meeting timer updates to 1Hz formatted-duration subscriptions, and fixed tray language binding and update interruption issues.
 - Completed `react-intl` wiring across settings dialogs, global components, and remaining action toasts, converted provider placeholder messages to `defineMessages`, and standardized app-registration source wording.
-- Updated `formatjs-id` to append an 8-character SHA-256 short hash when truncating long keys to avoid collisions, and synced all 10 desktop locale files (`de`, `en`, `es`, `fr`, `it`, `ko`, `pt`, `pt-BR`, `zh-CN`, `zh-TW`) at `1,142` keys each.
+- Updated `formatjs-id` to append an 8-character SHA-256 short hash when truncating long keys to avoid collisions, synced all 10 desktop locale files (`de`, `en`, `es`, `fr`, `it`, `ko`, `pt`, `pt-BR`, `zh-CN`, `zh-TW`) at `1,148` keys each, and added `apps/desktop/src/i18n/locales.test.ts` to verify source extraction parity, key sync, non-empty values, and matching placeholders.
 
 ### History Retention Limit & Unified Cleanup
 
