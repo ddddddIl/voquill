@@ -44,6 +44,12 @@ import {
   invokeEnterpriseStream,
 } from "../utils/enterprise.utils";
 import { invokeHandlerStream } from "../utils/firebase.utils";
+import {
+  assertOpenRouterHttpsUrl,
+  buildOpenAICompatibleUrl,
+  isOpenRouterBaseUrl,
+} from "../utils/openai-compatible.utils";
+import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import { BaseRepo } from "./base.repo";
 
 export type GenerateTextInput = {
@@ -222,24 +228,45 @@ export class OpenAICompatibleGenerateTextRepo extends BaseGenerateTextRepo {
   private baseUrl: string;
   private model: string;
   private apiKey: string;
+  private providerRouting?: OpenRouterProviderRouting;
 
-  constructor(url: string, model: string, apiKey?: string) {
+  constructor(
+    url: string,
+    model: string,
+    apiKey?: string,
+    providerRouting?: OpenRouterProviderRouting,
+  ) {
     super();
     this.baseUrl = url;
     this.model = model;
     this.apiKey = apiKey || "";
+    this.providerRouting = providerRouting;
   }
 
   async generateText(input: GenerateTextInput): Promise<GenerateTextOutput> {
-    const response = await openaiGenerateTextResponse({
-      baseUrl: this.baseUrl,
-      apiKey: this.apiKey,
-      model: this.model,
-      prompt: input.prompt,
-      system: input.system ?? undefined,
-      jsonResponse: input.jsonResponse,
-      customFetch: tauriFetch,
-    });
+    assertOpenRouterHttpsUrl(this.baseUrl);
+    const response = isOpenRouterBaseUrl(this.baseUrl)
+      ? await openrouterGenerateTextResponse({
+          apiKey: this.apiKey,
+          baseUrl: buildOpenAICompatibleUrl(this.baseUrl, true),
+          model: this.model,
+          prompt: input.prompt,
+          system: input.system ?? undefined,
+          jsonResponse: input.jsonResponse,
+          providerRouting: normalizeOpenRouterProviderRouting(
+            this.providerRouting,
+          ),
+          customFetch: tauriFetch,
+        })
+      : await openaiGenerateTextResponse({
+          baseUrl: this.baseUrl,
+          apiKey: this.apiKey,
+          model: this.model,
+          prompt: input.prompt,
+          system: input.system ?? undefined,
+          jsonResponse: input.jsonResponse,
+          customFetch: tauriFetch,
+        });
 
     return {
       text: response.text,
@@ -251,6 +278,21 @@ export class OpenAICompatibleGenerateTextRepo extends BaseGenerateTextRepo {
   }
 
   async *streamChat(input: LlmChatInput): AsyncGenerator<LlmStreamEvent> {
+    assertOpenRouterHttpsUrl(this.baseUrl);
+    if (isOpenRouterBaseUrl(this.baseUrl)) {
+      yield* openrouterStreamChat({
+        apiKey: this.apiKey,
+        baseUrl: buildOpenAICompatibleUrl(this.baseUrl, true),
+        model: this.model,
+        input,
+        providerRouting: normalizeOpenRouterProviderRouting(
+          this.providerRouting,
+        ),
+        customFetch: tauriFetch,
+      });
+      return;
+    }
+
     yield* openaiStreamChat({
       apiKey: this.apiKey,
       baseUrl: this.baseUrl,

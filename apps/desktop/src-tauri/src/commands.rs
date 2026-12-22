@@ -1205,6 +1205,30 @@ pub async fn api_key_delete(
         .map_err(|err| err.to_string())
 }
 
+fn protect_api_key_update(
+    key: Option<&str>,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
+    match key.filter(|value| !value.trim().is_empty()) {
+        Some(raw_key) => {
+            let protected = protect_api_key(raw_key);
+            (
+                Some(protected.salt_b64),
+                Some(protected.hash_b64),
+                Some(protected.ciphertext_b64),
+                protected.key_suffix,
+                Some(raw_key.to_string()),
+            )
+        }
+        None => (None, None, None, None, None),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn api_key_update(
@@ -1212,19 +1236,7 @@ pub async fn api_key_update(
     database: State<'_, crate::state::OptionKeyDatabase>,
 ) -> Result<ApiKeyView, String> {
     let (salt, key_hash, key_ciphertext, key_suffix, full_key) =
-        match request.key.as_deref().filter(|k| !k.is_empty()) {
-            Some(raw_key) => {
-                let protected = protect_api_key(raw_key);
-                (
-                    Some(protected.salt_b64),
-                    Some(protected.hash_b64),
-                    Some(protected.ciphertext_b64),
-                    protected.key_suffix,
-                    Some(raw_key.to_string()),
-                )
-            }
-            None => (None, None, None, None, None),
-        };
+        protect_api_key_update(request.key.as_deref());
 
     crate::db::api_key_queries::update_api_key(
         database.pool(),
@@ -3293,4 +3305,31 @@ pub fn wake_timer_set(
         }
     });
     timers.replace(id, timer);
+}
+
+#[cfg(test)]
+mod api_key_update_tests {
+    use super::protect_api_key_update;
+
+    #[test]
+    fn blank_keys_do_not_overwrite_stored_key() {
+        for key in [None, Some(""), Some("   "), Some("\t\n")] {
+            let (salt, hash, ciphertext, suffix, full_key) = protect_api_key_update(key);
+            assert!(salt.is_none());
+            assert!(hash.is_none());
+            assert!(ciphertext.is_none());
+            assert!(suffix.is_none());
+            assert!(full_key.is_none());
+        }
+    }
+
+    #[test]
+    fn non_blank_key_is_protected_and_returned() {
+        let (salt, hash, ciphertext, suffix, full_key) = protect_api_key_update(Some("sk-test"));
+        assert!(salt.is_some());
+        assert!(hash.is_some());
+        assert!(ciphertext.is_some());
+        assert_eq!(suffix.as_deref(), Some("test"));
+        assert_eq!(full_key.as_deref(), Some("sk-test"));
+    }
 }

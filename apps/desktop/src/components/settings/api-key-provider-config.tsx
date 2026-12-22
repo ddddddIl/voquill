@@ -29,7 +29,10 @@ import {
   OLLAMA_DEFAULT_URL,
   ollamaTestIntegration,
 } from "../../utils/ollama.utils";
-import { OPENAI_COMPATIBLE_DEFAULT_URL } from "../../utils/openai-compatible.utils";
+import {
+  assertOpenRouterHttpsUrl,
+  OPENAI_COMPATIBLE_DEFAULT_URL,
+} from "../../utils/openai-compatible.utils";
 import { speachesTestIntegration } from "../../utils/speaches.utils";
 import type { ApiKeyListContext } from "./ApiKeyList";
 
@@ -194,11 +197,14 @@ function getOpenAICompatibleConfig(
     defaultBaseUrl: OPENAI_COMPATIBLE_DEFAULT_URL,
     showIncludeV1Path: true,
     fields,
-    testIntegration: (apiKey) =>
-      openaiCompatibleTestIntegration({
-        baseUrl: apiKey.baseUrl || OPENAI_COMPATIBLE_DEFAULT_URL,
+    testIntegration: async (apiKey) => {
+      const baseUrl = apiKey.baseUrl || OPENAI_COMPATIBLE_DEFAULT_URL;
+      assertOpenRouterHttpsUrl(baseUrl);
+      return openaiCompatibleTestIntegration({
+        baseUrl,
         apiKey: apiKey.keyFull || undefined,
-      }),
+      });
+    },
   };
 }
 
