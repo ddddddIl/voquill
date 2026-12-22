@@ -1,9 +1,12 @@
 import { fetch } from "@tauri-apps/plugin-http";
+import type { OpenRouterProviderRouting } from "@voquill/types";
 import { openrouterTranscribeAudio } from "@voquill/voice-ai";
 import {
+  assertOpenRouterHttpsUrl,
   buildOpenAICompatibleUrl,
   isOpenRouterBaseUrl,
 } from "./openai-compatible.utils";
+import { normalizeOpenRouterProviderRouting } from "./openrouter-routing.utils";
 
 export type OpenAICompatibleTranscriptionArgs = {
   baseUrl: string;
@@ -13,6 +16,8 @@ export type OpenAICompatibleTranscriptionArgs = {
   ext: string;
   prompt?: string;
   language?: string;
+  providerRouting?: OpenRouterProviderRouting;
+  signal?: AbortSignal;
 };
 
 export type OpenAICompatibleTranscribeAudioOutput = {
@@ -27,8 +32,11 @@ export const openaiCompatibleTranscribeAudio = async ({
   ext,
   prompt,
   language,
+  providerRouting,
+  signal,
 }: OpenAICompatibleTranscriptionArgs): Promise<OpenAICompatibleTranscribeAudioOutput> => {
   const url = baseUrl.replace(/\/$/, "");
+  assertOpenRouterHttpsUrl(url);
 
   if (isOpenRouterBaseUrl(url)) {
     return openrouterTranscribeAudio({
@@ -39,6 +47,8 @@ export const openaiCompatibleTranscribeAudio = async ({
       ext,
       prompt,
       language,
+      providerRouting: normalizeOpenRouterProviderRouting(providerRouting),
+      signal,
       customFetch: fetch,
     });
   }
@@ -63,6 +73,7 @@ export const openaiCompatibleTranscribeAudio = async ({
     method: "POST",
     body: formData,
     headers,
+    signal,
   });
 
   if (!response.ok) {

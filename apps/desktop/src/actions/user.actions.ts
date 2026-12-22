@@ -10,9 +10,10 @@ import {
   UserPreferences,
 } from "@voquill/types";
 import dayjs from "dayjs";
-import { getIntl } from "../i18n";
+import { detectLocale, getIntl } from "../i18n";
 import { getUserPreferencesRepo, getUserRepo } from "../repos";
 import { CloudUserRepo } from "../repos/user.repo";
+import type { AppState } from "../state/app.state";
 import { getAppState, produceAppState } from "../store";
 import {
   type PostProcessingMode,
@@ -42,6 +43,11 @@ import {
 import { getLogger } from "../utils/log.utils";
 import { sendPillFireworks, sendPillFlame } from "../utils/overlay.utils";
 import { getIsPureModeActive } from "../utils/pure-mode.utils";
+import {
+  EMAIL_TONE_ID,
+  POLISHED_TONE_ID,
+  VERBATIM_TONE_ID,
+} from "../utils/tone.utils";
 import {
   getMyEffectiveUserId,
   getMyUser,
@@ -211,6 +217,98 @@ const getCurrentDateString = (): string => dayjs().format("YYYY-MM-DD");
 
 const getYesterdayDateString = (): string =>
   dayjs().subtract(1, "day").format("YYYY-MM-DD");
+
+const getPureModeSourceUser = (state: AppState): Nullable<User> => {
+  const cloudUserId = state.auth?.uid;
+  if (cloudUserId) {
+    const cloudUser = state.userById[cloudUserId];
+    if (cloudUser) {
+      return cloudUser;
+    }
+  }
+  return state.userById[LOCAL_USER_ID] ?? null;
+};
+
+const createDefaultLocalUser = (): User => {
+  const now = new Date().toISOString();
+  return {
+    id: LOCAL_USER_ID,
+    createdAt: now,
+    updatedAt: now,
+    name: "Guest",
+    bio: null,
+    company: null,
+    title: null,
+    onboarded: true,
+    onboardedAt: now,
+    timezone: null,
+    preferredMicrophone: null,
+    preferredLanguage: detectLocale(),
+    wordsThisMonth: 0,
+    wordsThisMonthMonth: null,
+    wordsTotal: 0,
+    playInteractionChime: true,
+    hasFinishedTutorial: true,
+    hasMigratedPreferredMicrophone: true,
+    cohort: null,
+    stylingMode: "manual",
+    selectedToneId: POLISHED_TONE_ID,
+    activeToneIds: [POLISHED_TONE_ID, EMAIL_TONE_ID, VERBATIM_TONE_ID],
+    referralSource: null,
+  };
+};
+
+const buildLocalUserForPureMode = (source: Nullable<User>): User => {
+  if (!source) {
+    return createDefaultLocalUser();
+  }
+  return {
+    ...source,
+    id: LOCAL_USER_ID,
+    updatedAt: new Date().toISOString(),
+  };
+};
+
+const saveLocalUserForPureMode = async (localUser: User): Promise<User> => {
+  try {
+    const saved = await getUserRepo().setMyUser(localUser);
+    produceAppState((draft) => {
+      setCurrentUser(draft, saved);
+    });
+    return saved;
+  } catch (error) {
+    getLogger().error(`Failed to save local user in pure mode: ${error}`);
+    return localUser;
+  }
+};
+
+export const materializeLocalUserForPureMode = async (): Promise<User> => {
+  const localUser = buildLocalUserForPureMode(
+    getPureModeSourceUser(getAppState()),
+  );
+  produceAppState((draft) => {
+    setCurrentUser(draft, localUser);
+  });
+  return saveLocalUserForPureMode(localUser);
+};
+
+export const setPureModeEnabled = async (enabled: boolean): Promise<void> => {
+  if (!enabled) {
+    produceAppState((draft) => {
+      draft.local.pureModeEnabled = false;
+    });
+    return;
+  }
+
+  const source = getPureModeSourceUser(getAppState());
+  const localUser = buildLocalUserForPureMode(source);
+  produceAppState((draft) => {
+    draft.local.pureModeEnabled = true;
+    setCurrentUser(draft, localUser);
+    draft.auth = null;
+  });
+  await saveLocalUserForPureMode(localUser);
+};
 
 type StreakInfo = ["flame" | "fireworks", string] | null;
 
@@ -388,7 +486,10 @@ export const refreshCurrentUser = async (): Promise<void> => {
         getInputCapabilities(),
       ]);
 
-    const user = userResult.status === "fulfilled" ? userResult.value : null;
+    let user = userResult.status === "fulfilled" ? userResult.value : null;
+    if (getIsPureModeActive() && !user) {
+      user = await materializeLocalUserForPureMode();
+    }
     const hasPreferencesResult = preferencesResult.status === "fulfilled";
     let preferences = hasPreferencesResult ? preferencesResult.value : null;
     let accessibilityFallback = false;
@@ -561,6 +662,10 @@ export const setUserName = async (name: string): Promise<void> => {
 export const setPreferredTranscriptionMode = async (
   mode: TranscriptionMode,
 ): Promise<void> => {
+  if (mode === "cloud" && getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.settings.aiTranscription.mode = mode;
   });
@@ -571,6 +676,10 @@ export const setPreferredTranscriptionMode = async (
 };
 
 export const setAllModesToCloud = async (): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.settings.aiTranscription.mode = "cloud";
     draft.settings.aiPostProcessing.mode = "cloud";
@@ -644,6 +753,10 @@ export const setGpuEnumerationEnabled = async (
 export const setPreferredPostProcessingMode = async (
   mode: PostProcessingMode,
 ): Promise<void> => {
+  if (mode === "cloud" && getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.settings.aiPostProcessing.mode = mode;
   });
@@ -666,6 +779,10 @@ export const setPreferredPostProcessingApiKeyId = async (
 };
 
 export const setPreferredAgentMode = async (mode: AgentMode): Promise<void> => {
+  if (mode === "cloud" && getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.settings.agentMode.mode = mode;
   });

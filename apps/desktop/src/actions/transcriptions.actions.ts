@@ -7,7 +7,9 @@ import { getAppState, produceAppState } from "../store";
 import {
   getEffectiveHistoryRetentionLimit,
   normalizeHistoryRetentionLimit,
+  resolveHistoryRetentionLimit,
 } from "../utils/history-retention.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   applyReplacements,
   applySymbolConversions,
@@ -30,8 +32,11 @@ export const pruneTranscriptions = async (
   try {
     const limit =
       maxCount === undefined
-        ? getCurrentHistoryRetentionLimit()
+        ? resolveHistoryRetentionLimit(getMyUserPreferences(getAppState()))
         : normalizeHistoryRetentionLimit(maxCount);
+    if (limit === null) {
+      return [];
+    }
     const deletedIds = await getTranscriptionRepo().pruneTranscriptions(limit);
     if (deletedIds.length === 0) {
       return [];
@@ -82,6 +87,10 @@ export const closeRetranscribeDialog = () => {
 };
 
 export const openFlagTranscriptionDialog = (transcriptionId: string) => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.transcriptions.flagDialogTranscriptionId = transcriptionId;
     draft.transcriptions.flagDialogOpen = true;

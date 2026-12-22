@@ -1,6 +1,7 @@
 import type { Nullable, RemoteReceiverStatus } from "@voquill/types";
 import { getRemoteReceiverRepo } from "../repos";
 import { produceAppState } from "../store";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 
 const setRemoteReceiverStatus = (
   status: Nullable<RemoteReceiverStatus>,
@@ -20,6 +21,10 @@ export const refreshRemoteReceiverStatus =
 export const startRemoteReceiver = async (
   port?: number | null,
 ): Promise<RemoteReceiverStatus> => {
+  if (getIsPureModeActive()) {
+    return stopRemoteReceiver();
+  }
+
   const status = await getRemoteReceiverRepo().startRemoteReceiver(port);
   setRemoteReceiverStatus(status);
   return status;

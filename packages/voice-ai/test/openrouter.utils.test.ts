@@ -79,6 +79,23 @@ describe("openrouterTranscribeAudio", () => {
     });
   });
 
+  it("forwards the abort signal to fetch", async () => {
+    const controller = new AbortController();
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: "hello" }));
+
+    await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      signal: controller.signal,
+      customFetch,
+    });
+
+    expect(customFetch.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
   it("ignores language auto", async () => {
     const customFetch = vi
       .fn()
@@ -668,6 +685,21 @@ describe("openrouterTestIntegration", () => {
 });
 
 describe("openrouterGenerateTextResponse", () => {
+  it("uses a custom base url when provided", async () => {
+    const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
+
+    await openrouterGenerateTextResponse({
+      apiKey: "key",
+      baseUrl: " https://api.openrouter.ai/api/v1/ ",
+      prompt: "hello",
+      customFetch,
+    });
+
+    expect(customFetch.mock.calls[0][0]).toBe(
+      "https://api.openrouter.ai/api/v1/chat/completions",
+    );
+  });
+
   it("forwards provider routing when provided", async () => {
     const customFetch = vi.fn().mockResolvedValue(chatCompletionResponse());
 
@@ -732,12 +764,14 @@ describe("openrouterGenerateTextResponse", () => {
   });
 
   it("does not retry forbidden requests", async () => {
-    const customFetch = vi.fn().mockResolvedValue(
-      jsonResponse(
-        { error: { message: "forbidden" } },
-        { status: 403, statusText: "Forbidden" },
-      ),
-    );
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(
+          { error: { message: "forbidden" } },
+          { status: 403, statusText: "Forbidden" },
+        ),
+      );
 
     await expect(
       openrouterGenerateTextResponse({
@@ -750,12 +784,14 @@ describe("openrouterGenerateTextResponse", () => {
   });
 
   it("does not retry server errors through the SDK", async () => {
-    const customFetch = vi.fn().mockResolvedValue(
-      jsonResponse(
-        { error: { message: "boom" } },
-        { status: 500, statusText: "Internal Server Error" },
-      ),
-    );
+    const customFetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(
+          { error: { message: "boom" } },
+          { status: 500, statusText: "Internal Server Error" },
+        ),
+      );
 
     await expect(
       openrouterGenerateTextResponse({

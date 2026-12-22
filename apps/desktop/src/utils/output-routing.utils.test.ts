@@ -7,6 +7,7 @@ const stateRef = vi.hoisted(() => ({
     userPrefs: null as Record<string, unknown> | null,
     appTargetById: {} as Record<string, Record<string, unknown>>,
     supportsPasteKeybinds: "disabled",
+    local: { pureModeEnabled: false },
   },
 }));
 
@@ -47,11 +48,13 @@ const prefs = (insertionMethod: string) => ({
 const setState = (
   userPrefs: Record<string, unknown> | null,
   appTargetById: Record<string, Record<string, unknown>> = {},
+  pureMode = false,
 ) => {
   stateRef.current = {
     userPrefs,
     appTargetById,
     supportsPasteKeybinds: "disabled",
+    local: { pureModeEnabled: pureMode },
   };
 };
 
@@ -134,5 +137,109 @@ describe("routeTranscriptOutput input capabilities", () => {
       expect.anything(),
     );
     expect(showFallbackMock).not.toHaveBeenCalled();
+  });
+
+  it("maps legacy paste insertion methods to safe paste", async () => {
+    setState(prefs("paste"));
+    invokeMock.mockResolvedValue(undefined);
+
+    await routeTranscriptOutput({
+      text: "hello",
+      mode: "dictation",
+      currentAppId: null,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("safe_paste_text", {
+      text: "hello",
+      keybind: null,
+      excludeFromHistory: true,
+    });
+  });
+
+  it("uses enter when a type target has no newline mode instead of inheriting another mode", async () => {
+    vi.stubGlobal("window", {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    setState({ ...prefs("safe_paste"), typingNewlineMode: "shift_enter" }, {
+      "app-1": { id: "app-1", insertionMethod: "type", typingNewlineMode: null },
+    });
+    invokeMock.mockResolvedValue(undefined);
+
+    await routeTranscriptOutput({
+      text: "hello",
+      mode: "dictation",
+      currentAppId: "app-1",
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("simulate_type", {
+      text: "hello",
+      delayMs: 5,
+      newlineMode: "enter",
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("does not overwrite the clipboard when copying empty text", async () => {
+    setState(prefs("copy_only"));
+    invokeMock.mockResolvedValue(undefined);
+
+    const result = await routeTranscriptOutput({
+      text: "   ",
+      mode: "dictation",
+      currentAppId: null,
+    });
+
+    expect(result).toEqual({ delivered: true, remote: false });
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "copy_to_clipboard",
+      expect.anything(),
+    );
+  });
+
+  it("resolves null clipboard history exclusion to true", async () => {
+    setState({ ...prefs("copy_only"), clipboardExcludeHistory: null });
+    invokeMock.mockResolvedValue(undefined);
+
+    await routeTranscriptOutput({
+      text: "hello",
+      mode: "dictation",
+      currentAppId: null,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("copy_to_clipboard", {
+      text: "hello",
+      excludeFromHistory: true,
+    });
+  });
+
+  it("ignores remote output and inserts locally in pure mode", async () => {
+    setState(
+      {
+        ...prefs("safe_paste"),
+        remoteOutputEnabled: true,
+        remoteTargetDeviceId: "receiver-1",
+      },
+      {},
+      true,
+    );
+    invokeMock.mockResolvedValue(undefined);
+
+    const result = await routeTranscriptOutput({
+      text: "hello",
+      mode: "dictation",
+      currentAppId: null,
+    });
+
+    expect(result).toEqual({ delivered: true, remote: false });
+    expect(invokeMock).toHaveBeenCalledWith("safe_paste_text", {
+      text: "hello",
+      keybind: null,
+      excludeFromHistory: true,
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "remote_sender_deliver_final_text",
+      expect.anything(),
+    );
   });
 });

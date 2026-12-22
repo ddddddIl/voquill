@@ -1,11 +1,13 @@
 import type { Transcription, UserPreferences } from "@voquill/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INITIAL_APP_STATE } from "../state/app.state";
+import { INITIAL_LOCAL_STATE } from "../state/local.state";
 import { getAppState, setAppState } from "../store";
 import { FAILED_TRANSCRIPT_PLACEHOLDER } from "./transcribe.actions";
 import {
   findLatestSuccessfulTranscript,
   getCurrentHistoryRetentionLimit,
+  openFlagTranscriptionDialog,
   pruneTranscriptions,
   retranscribeTranscription,
 } from "./transcriptions.actions";
@@ -175,6 +177,9 @@ describe("pruneTranscriptions", () => {
     const base = transcription("base");
     setAppState({
       ...INITIAL_APP_STATE,
+      userPrefs: {
+        historyRetentionLimit: 20,
+      } as unknown as UserPreferences,
       transcriptionById: {
         a: { ...base, id: "a" },
         b: { ...base, id: "b" },
@@ -213,6 +218,35 @@ describe("pruneTranscriptions", () => {
     expect(mocks.pruneTranscriptions).toHaveBeenLastCalledWith(1000);
   });
 
+  it("skips pruning when preferences are unknown", async () => {
+    setAppState({
+      ...getAppState(),
+      userPrefs: null,
+    });
+
+    await expect(pruneTranscriptions()).resolves.toEqual([]);
+
+    expect(mocks.pruneTranscriptions).not.toHaveBeenCalled();
+    expect(Object.keys(getAppState().transcriptionById)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("still prunes with an explicit max count while preferences are unknown", async () => {
+    setAppState({
+      ...getAppState(),
+      userPrefs: null,
+    });
+    mocks.pruneTranscriptions.mockResolvedValue(["a"]);
+
+    await expect(pruneTranscriptions(5)).resolves.toEqual(["a"]);
+
+    expect(mocks.pruneTranscriptions).toHaveBeenCalledWith(5);
+    expect(getAppState().transcriptions.transcriptionIds).toEqual(["b", "c"]);
+  });
+
   it("logs and returns an empty list when pruning fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.pruneTranscriptions.mockRejectedValue(new Error("db error"));
@@ -226,5 +260,24 @@ describe("pruneTranscriptions", () => {
       "b",
       "c",
     ]);
+  });
+});
+
+describe("openFlagTranscriptionDialog", () => {
+  it("does not open the flag dialog in pure mode", () => {
+    setAppState({
+      ...getAppState(),
+      local: { ...INITIAL_LOCAL_STATE, pureModeEnabled: true },
+      transcriptions: {
+        ...getAppState().transcriptions,
+        flagDialogOpen: false,
+        flagDialogTranscriptionId: null,
+      },
+    });
+
+    openFlagTranscriptionDialog("t1");
+
+    expect(getAppState().transcriptions.flagDialogOpen).toBe(false);
+    expect(getAppState().transcriptions.flagDialogTranscriptionId).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { fetch } from "@tauri-apps/plugin-http";
 import { getOllamaHeaders } from "../utils/ollama.utils";
+import { assertOpenRouterHttpsUrl } from "../utils/openai-compatible.utils";
 import { BaseRepo } from "./base.repo";
 
 export abstract class BaseOllamaRepo extends BaseRepo {
@@ -64,6 +65,7 @@ export class OpenAICompatibleRepo extends BaseOllamaRepo {
 
   override async checkAvailability(): Promise<boolean> {
     try {
+      assertOpenRouterHttpsUrl(this.baseUrl);
       const health = await fetch(new URL("/v1/models", this.baseUrl).href, {
         headers: getOllamaHeaders(this.apiKey),
       });
@@ -74,6 +76,7 @@ export class OpenAICompatibleRepo extends BaseOllamaRepo {
   }
 
   async getAvailableModels(): Promise<string[]> {
+    assertOpenRouterHttpsUrl(this.baseUrl);
     const response = await fetch(new URL("/v1/models", this.baseUrl).href, {
       headers: getOllamaHeaders(this.apiKey),
     });

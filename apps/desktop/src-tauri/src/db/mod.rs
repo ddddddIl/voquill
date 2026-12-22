@@ -10,6 +10,32 @@ pub mod tone_queries;
 pub mod transcription_queries;
 pub mod user_queries;
 
+pub(crate) fn normalize_insertion_method(
+    value: Option<String>,
+    default_when_null: bool,
+) -> Option<String> {
+    match value.as_deref() {
+        None if default_when_null => Some("safe_paste".to_string()),
+        Some("paste") => Some("safe_paste".to_string()),
+        _ => value,
+    }
+}
+
+pub(crate) fn normalize_typing_newline_mode(
+    insertion_method: Option<&str>,
+    typing_newline_mode: Option<String>,
+) -> Option<String> {
+    let is_empty = typing_newline_mode
+        .as_deref()
+        .map(|value| value.trim().is_empty())
+        .unwrap_or(true);
+    if insertion_method == Some("type") && is_empty {
+        Some("enter".to_string())
+    } else {
+        typing_newline_mode
+    }
+}
+
 pub const DB_FILENAME: &str = "voquill.db";
 pub const DB_CONNECTION: &str = "sqlite:voquill.db";
 
@@ -595,4 +621,48 @@ pub fn migrations() -> Vec<tauri_plugin_sql::Migration> {
             kind: tauri_plugin_sql::MigrationKind::Up,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_insertion_modes_migration_only_adds_columns() {
+        let migration = migrations()
+            .into_iter()
+            .find(|migration| migration.version == 74)
+            .unwrap();
+        let sql = migration.sql.to_uppercase();
+
+        assert_eq!(sql.matches("ALTER TABLE").count(), 4);
+        assert!(!sql.contains("UPDATE"));
+        assert!(!sql.contains("DELETE"));
+    }
+
+    #[test]
+    fn legacy_output_policy_values_are_normalized() {
+        assert_eq!(
+            normalize_insertion_method(None, true).as_deref(),
+            Some("safe_paste")
+        );
+        assert_eq!(normalize_insertion_method(None, false), None);
+        assert_eq!(
+            normalize_insertion_method(Some("paste".to_string()), false).as_deref(),
+            Some("safe_paste")
+        );
+        assert_eq!(
+            normalize_typing_newline_mode(Some("type"), None).as_deref(),
+            Some("enter")
+        );
+        assert_eq!(
+            normalize_typing_newline_mode(Some("type"), Some(String::new())).as_deref(),
+            Some("enter")
+        );
+        assert_eq!(
+            normalize_typing_newline_mode(Some("type"), Some("shift_enter".to_string())).as_deref(),
+            Some("shift_enter")
+        );
+        assert_eq!(normalize_typing_newline_mode(Some("safe_paste"), None), None);
+    }
 }

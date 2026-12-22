@@ -217,8 +217,19 @@ pub async fn fetch_user_preferences(
     .fetch_optional(&pool)
     .await?;
 
-    let preferences = row.map(|row| UserPreferences {
-        user_id: row.get::<String, _>("user_id"),
+    let preferences = row.map(|row| {
+        let insertion_method = crate::db::normalize_insertion_method(
+            row.try_get::<Option<String>, _>("insertion_method")
+                .unwrap_or(None),
+            true,
+        );
+        let typing_newline_mode = crate::db::normalize_typing_newline_mode(
+            insertion_method.as_deref(),
+            row.try_get::<Option<String>, _>("typing_newline_mode")
+                .unwrap_or(None),
+        );
+        UserPreferences {
+            user_id: row.get::<String, _>("user_id"),
         transcription_mode: row
             .try_get::<Option<String>, _>("transcription_mode")
             .unwrap_or(None),
@@ -337,15 +348,11 @@ pub async fn fetch_user_preferences(
             .try_get::<i64, _>("menu_bar_icon_hidden")
             .map(|v| v != 0)
             .unwrap_or(false),
-        insertion_method: row
-            .try_get::<Option<String>, _>("insertion_method")
-            .unwrap_or(None),
+        insertion_method,
         typing_speed_ms: row
             .try_get::<Option<i64>, _>("typing_speed_ms")
             .unwrap_or(None),
-        typing_newline_mode: row
-            .try_get::<Option<String>, _>("typing_newline_mode")
-            .unwrap_or(None),
+        typing_newline_mode,
         clipboard_exclude_history: row
             .try_get::<Option<i64>, _>("clipboard_exclude_history")
             .ok()
@@ -355,6 +362,7 @@ pub async fn fetch_user_preferences(
         history_retention_limit: row
             .try_get::<i64, _>("history_retention_limit")
             .unwrap_or(DEFAULT_HISTORY_RETENTION_LIMIT),
+        }
     });
 
     Ok(preferences)
@@ -404,6 +412,25 @@ mod tests {
         pool
     }
 
+    async fn insert_legacy_preferences(
+        pool: &SqlitePool,
+        user_id: &str,
+        insertion_method: Option<&str>,
+        typing_newline_mode: Option<&str>,
+        clipboard_exclude_history: Option<i64>,
+    ) {
+        sqlx::query(
+            "INSERT INTO user_preferences (user_id, insertion_method, typing_newline_mode, clipboard_exclude_history) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(user_id)
+        .bind(insertion_method)
+        .bind(typing_newline_mode)
+        .bind(clipboard_exclude_history)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     #[test]
     fn history_retention_limit_defaults_and_round_trips() {
         tauri::async_runtime::block_on(async {
@@ -430,6 +457,78 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(stored.history_retention_limit, 50);
+        });
+    }
+
+    #[test]
+    fn legacy_output_preferences_are_mapped_without_rewriting_storage() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            insert_legacy_preferences(&pool, "legacy-null", None, None, None)
+                .await;
+            insert_legacy_preferences(&pool, "legacy-paste", Some("paste"), None, Some(1))
+                .await;
+            insert_legacy_preferences(&pool, "legacy-type-null", Some("type"), None, Some(0))
+                .await;
+            insert_legacy_preferences(&pool, "legacy-type-empty", Some("type"), Some(""), Some(1))
+                .await;
+            insert_legacy_preferences(
+                &pool,
+                "legacy-type-shift",
+                Some("type"),
+                Some("shift_enter"),
+                Some(1),
+            )
+            .await;
+
+            let null_prefs = fetch_user_preferences(pool.clone(), "legacy-null")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(null_prefs.insertion_method.as_deref(), Some("safe_paste"));
+            assert_eq!(null_prefs.typing_newline_mode, None);
+            assert!(null_prefs.clipboard_exclude_history);
+
+            let paste_prefs = fetch_user_preferences(pool.clone(), "legacy-paste")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(paste_prefs.insertion_method.as_deref(), Some("safe_paste"));
+            assert!(paste_prefs.clipboard_exclude_history);
+
+            let type_null = fetch_user_preferences(pool.clone(), "legacy-type-null")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(type_null.insertion_method.as_deref(), Some("type"));
+            assert_eq!(type_null.typing_newline_mode.as_deref(), Some("enter"));
+            assert!(!type_null.clipboard_exclude_history);
+
+            let type_empty = fetch_user_preferences(pool.clone(), "legacy-type-empty")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(type_empty.typing_newline_mode.as_deref(), Some("enter"));
+
+            let type_shift = fetch_user_preferences(pool.clone(), "legacy-type-shift")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(type_shift.typing_newline_mode.as_deref(), Some("shift_enter"));
+
+            let raw_paste: Option<String> =
+                sqlx::query_scalar("SELECT insertion_method FROM user_preferences WHERE user_id = 'legacy-paste'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(raw_paste.as_deref(), Some("paste"));
+
+            let raw_null: Option<String> =
+                sqlx::query_scalar("SELECT insertion_method FROM user_preferences WHERE user_id = 'legacy-null'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(raw_null, None);
         });
     }
 }

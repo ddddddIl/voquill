@@ -8,6 +8,7 @@ import { getTranscribeAudioRepo } from ".";
 import {
   BaseTranscribeAudioRepo,
   GroqTranscribeAudioRepo,
+  OpenAICompatibleTranscribeAudioRepo,
   OpenRouterTranscribeAudioRepo,
   UnsupportedTranscribeAudioRepo,
 } from "./transcribe-audio.repo";
@@ -179,6 +180,103 @@ describe("getTranscribeAudioRepo", () => {
       zdr: true,
     });
   });
+
+  it("uses private OpenRouter routing when OpenAI Compatible targets OpenRouter", async () => {
+    mockTranscriptionResponse("compat");
+    const state = structuredClone(INITIAL_APP_STATE);
+    state.apiKeyById["compat-key"] = {
+      id: "compat-key",
+      name: "OpenRouter Compatible",
+      provider: "openai-compatible",
+      createdAt: "2026-12-20T00:00:00.000Z",
+      keyFull: "or-key",
+      baseUrl: "https://openrouter.ai",
+    };
+    setAppState(state, true);
+
+    const { repo } = getTranscribeAudioRepo({
+      mode: "api",
+      provider: "openai-compatible",
+      apiKeyId: "compat-key",
+      apiKeyValue: "or-key",
+      transcriptionModel: null,
+      warnings: [],
+    });
+
+    expect(repo).toBeInstanceOf(OpenAICompatibleTranscribeAudioRepo);
+    const result = await transcribeOnce(repo);
+
+    expect(result.text).toBe("compat");
+    expect(getRequestBody().provider).toEqual({
+      allow_fallbacks: true,
+      data_collection: "deny",
+      zdr: false,
+    });
+  });
+
+  it("forwards saved provider routing for OpenAI Compatible targeting OpenRouter", async () => {
+    mockTranscriptionResponse("compat");
+    const state = structuredClone(INITIAL_APP_STATE);
+    state.apiKeyById["compat-key"] = {
+      id: "compat-key",
+      name: "OpenRouter Compatible",
+      provider: "openai-compatible",
+      createdAt: "2026-12-20T00:00:00.000Z",
+      keyFull: "or-key",
+      baseUrl: "https://openrouter.ai",
+      openRouterConfig: {
+        providerRouting: {
+          order: ["anthropic"],
+          data_collection: "allow",
+          zdr: true,
+        },
+      },
+    };
+    setAppState(state, true);
+
+    const { repo } = getTranscribeAudioRepo({
+      mode: "api",
+      provider: "openai-compatible",
+      apiKeyId: "compat-key",
+      apiKeyValue: "or-key",
+      transcriptionModel: null,
+      warnings: [],
+    });
+
+    await transcribeOnce(repo);
+
+    expect(getRequestBody().provider).toEqual({
+      order: ["anthropic"],
+      allow_fallbacks: true,
+      data_collection: "allow",
+      zdr: true,
+    });
+  });
+
+  it("rejects plaintext http OpenRouter urls for OpenAI Compatible", async () => {
+    const state = structuredClone(INITIAL_APP_STATE);
+    state.apiKeyById["compat-key"] = {
+      id: "compat-key",
+      name: "OpenRouter Compatible",
+      provider: "openai-compatible",
+      createdAt: "2026-12-20T00:00:00.000Z",
+      keyFull: "or-key",
+      baseUrl: "http://openrouter.ai",
+    };
+    setAppState(state, true);
+
+    const { repo } = getTranscribeAudioRepo({
+      mode: "api",
+      provider: "openai-compatible",
+      apiKeyId: "compat-key",
+      apiKeyValue: "or-key",
+      transcriptionModel: null,
+      warnings: [],
+    });
+
+    await expect(transcribeOnce(repo)).rejects.toThrow(/HTTPS/);
+    expect(tauriFetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("OpenRouterTranscribeAudioRepo", () => {
@@ -200,5 +298,19 @@ describe("OpenRouterTranscribeAudioRepo", () => {
 
     expect(result.text).toBe("transcribed");
     expect(getRequestBody().provider).toEqual(providerRouting);
+  });
+
+  it("forwards the abort signal to fetch", async () => {
+    mockTranscriptionResponse("transcribed");
+    const controller = new AbortController();
+    const repo = new OpenRouterTranscribeAudioRepo("or-key", null);
+
+    await repo.transcribeAudio({
+      samples: new Float32Array(16_000),
+      sampleRate: 16_000,
+      signal: controller.signal,
+    });
+
+    expect(tauriFetch.mock.calls[0][1].signal).toBe(controller.signal);
   });
 });

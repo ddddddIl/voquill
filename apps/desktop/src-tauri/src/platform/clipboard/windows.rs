@@ -83,7 +83,8 @@ struct SavedClipboardFormat {
 pub struct WindowsClipboardSnapshot {
     sequence_number: u32,
     formats: Vec<SavedClipboardFormat>,
-    exclude_from_history: bool,
+    exclusion_markers: [Option<Vec<u8>>; 3],
+    unsupported_formats: Vec<u32>,
 }
 
 impl WindowsClipboardSnapshot {
@@ -99,26 +100,51 @@ impl WindowsClipboardSnapshot {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.formats.is_empty()
+        self.formats.is_empty() && self.unsupported_formats.is_empty()
     }
+
+    fn has_only_unsupported_formats(&self) -> bool {
+        self.formats.is_empty() && !self.unsupported_formats.is_empty()
+    }
+
+    fn ensure_restorable(&self) -> Result<(), SafePasteError> {
+        if self.has_only_unsupported_formats() {
+            return Err(SafePasteError::SnapshotFailed(format!(
+                "clipboard contains only formats that cannot be snapshotted: {}",
+                format_unsupported_ids(&self.unsupported_formats)
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn format_unsupported_ids(formats: &[u32]) -> String {
+    formats
+        .iter()
+        .map(|format| format!("{format:#x}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePasteError> {
     let marker_formats = exclusion_marker_format_ids();
     let mut formats = Vec::new();
-    let mut exclude_from_history = false;
+    let mut exclusion_markers: [Option<Vec<u8>>; 3] = [None, None, None];
+    let mut unsupported_formats = Vec::new();
     let mut format = EnumClipboardFormats(0);
     while format != 0 {
-        if is_exclusion_marker_format(format, &marker_formats) {
-            if format == marker_formats[0] {
-                exclude_from_history = match read_format_bytes(format) {
-                    Ok(data) => marker_excludes_history(&data),
-                    Err(_) => true,
-                };
-            }
+        if let Some(index) = marker_format_index(format, &marker_formats) {
+            let data = read_format_bytes(format).map_err(|err| {
+                SafePasteError::SnapshotFailed(format!(
+                    "failed to read clipboard exclusion marker {format}: {err}"
+                ))
+            })?;
+            exclusion_markers[index] = Some(data);
         } else if should_snapshot_format(format) {
             let data = read_format_bytes(format).map_err(SafePasteError::SnapshotFailed)?;
             formats.push(SavedClipboardFormat { format, data });
+        } else {
+            unsupported_formats.push(format);
         }
         format = EnumClipboardFormats(format);
     }
@@ -126,15 +152,20 @@ unsafe fn capture_open_clipboard() -> Result<WindowsClipboardSnapshot, SafePaste
     Ok(WindowsClipboardSnapshot {
         sequence_number,
         formats,
-        exclude_from_history,
+        exclusion_markers,
+        unsupported_formats,
     })
 }
 
-fn marker_excludes_history(data: &[u8]) -> bool {
-    if data.len() < 4 {
-        return true;
-    }
-    u32::from_ne_bytes([data[0], data[1], data[2], data[3]]) == 0
+fn marker_restore_entries<'a>(
+    marker_formats: &[u32; 3],
+    exclusion_markers: &'a [Option<Vec<u8>>; 3],
+) -> Vec<(u32, &'a [u8])> {
+    marker_formats
+        .iter()
+        .zip(exclusion_markers.iter())
+        .filter_map(|(format, data)| data.as_deref().map(|data| (*format, data)))
+        .collect()
 }
 
 unsafe fn read_format_bytes(format: u32) -> Result<Vec<u8>, String> {
@@ -276,8 +307,13 @@ unsafe fn exclusion_marker_format_ids() -> [u32; 3] {
     ]
 }
 
-fn is_exclusion_marker_format(format: u32, marker_formats: &[u32; 3]) -> bool {
-    format != 0 && marker_formats.contains(&format)
+fn marker_format_index(format: u32, marker_formats: &[u32; 3]) -> Option<usize> {
+    if format == 0 {
+        return None;
+    }
+    marker_formats
+        .iter()
+        .position(|marker| *marker != 0 && *marker == format)
 }
 
 struct ClipboardOpenGuard;
@@ -495,6 +531,7 @@ where
 {
     let _guard = global_clipboard_lock();
     let snapshot = WindowsClipboardSnapshot::capture()?;
+    snapshot.ensure_restorable()?;
     let text_wide = encode_utf16_null_terminated(text);
     let exclude_from_history = options.exclude_from_history;
 
@@ -1128,8 +1165,9 @@ unsafe fn restore_snapshot_once(
             };
         }
     }
-    if snapshot.exclude_from_history {
-        if let Err(err) = write_exclusion_markers() {
+    let marker_formats = exclusion_marker_format_ids();
+    for (format, data) in marker_restore_entries(&marker_formats, &snapshot.exclusion_markers) {
+        if let Err(err) = write_clipboard_bytes(format, data) {
             return RestoreAttempt::Failed {
                 error: SafePasteError::WriteFailed(err),
                 owned_sequence: Some(GetClipboardSequenceNumber()),
@@ -1340,34 +1378,102 @@ mod tests {
     }
 
     #[test]
-    fn identifies_exclusion_marker_formats() {
+    fn identifies_all_exclusion_marker_formats() {
         let markers = [0xC001, 0xC002, 0xC003];
-        assert!(is_exclusion_marker_format(0xC002, &markers));
-        assert!(!is_exclusion_marker_format(0xC004, &markers));
-        assert!(!is_exclusion_marker_format(0, &[0, 0, 0]));
+        assert_eq!(marker_format_index(0xC001, &markers), Some(0));
+        assert_eq!(marker_format_index(0xC002, &markers), Some(1));
+        assert_eq!(marker_format_index(0xC003, &markers), Some(2));
+        assert_eq!(marker_format_index(0xC004, &markers), None);
+        assert_eq!(marker_format_index(0, &[0, 0, 0]), None);
     }
 
     #[test]
-    fn interprets_exclusion_marker_values() {
-        assert!(marker_excludes_history(&0u32.to_ne_bytes()));
-        assert!(!marker_excludes_history(&1u32.to_ne_bytes()));
-        assert!(marker_excludes_history(&[]));
+    fn restores_each_saved_exclusion_marker_independently() {
+        let markers = [0xC001, 0xC002, 0xC003];
+        let excluded = 0u32.to_ne_bytes();
+        let monitor = 1u32.to_ne_bytes();
+        let saved = [
+            Some(excluded.to_vec()),
+            None,
+            Some(monitor.to_vec()),
+        ];
+
+        assert_eq!(
+            marker_restore_entries(&markers, &saved),
+            vec![(markers[0], &excluded[..]), (markers[2], &monitor[..])]
+        );
     }
 
     #[test]
-    fn snapshot_carries_original_exclusion_state() {
-        let excluded = WindowsClipboardSnapshot {
+    fn restores_all_three_exclusion_markers_with_original_values() {
+        let markers = [0xC001, 0xC002, 0xC003];
+        let history = 0u32.to_ne_bytes();
+        let cloud = 1u32.to_ne_bytes();
+        let monitor = 0x80u32.to_ne_bytes();
+        let saved = [
+            Some(history.to_vec()),
+            Some(cloud.to_vec()),
+            Some(monitor.to_vec()),
+        ];
+
+        assert_eq!(
+            marker_restore_entries(&markers, &saved),
+            vec![
+                (markers[0], &history[..]),
+                (markers[1], &cloud[..]),
+                (markers[2], &monitor[..]),
+            ]
+        );
+    }
+
+    fn snapshot_with(
+        formats: Vec<SavedClipboardFormat>,
+        unsupported_formats: Vec<u32>,
+    ) -> WindowsClipboardSnapshot {
+        WindowsClipboardSnapshot {
             sequence_number: 1,
-            formats: Vec::new(),
-            exclude_from_history: true,
-        };
-        let included = WindowsClipboardSnapshot {
-            sequence_number: 2,
-            formats: Vec::new(),
-            exclude_from_history: false,
-        };
-        assert!(excluded.exclude_from_history);
-        assert!(!included.exclude_from_history);
+            formats,
+            exclusion_markers: [None, None, None],
+            unsupported_formats,
+        }
+    }
+
+    #[test]
+    fn truly_empty_snapshot_is_empty_and_restorable() {
+        let snapshot = snapshot_with(Vec::new(), Vec::new());
+
+        assert!(snapshot.is_empty());
+        assert!(snapshot.ensure_restorable().is_ok());
+    }
+
+    #[test]
+    fn snapshot_with_only_skipped_formats_is_rejected_before_overwrite() {
+        let snapshot = snapshot_with(Vec::new(), vec![CF_BITMAP, CF_ENHMETAFILE]);
+
+        assert!(!snapshot.is_empty());
+        assert!(snapshot.has_only_unsupported_formats());
+        match snapshot.ensure_restorable() {
+            Err(SafePasteError::SnapshotFailed(message)) => {
+                assert!(message.contains("0x2"));
+                assert!(message.contains("0xe"));
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn snapshot_with_captured_and_skipped_formats_is_restorable() {
+        let snapshot = snapshot_with(
+            vec![SavedClipboardFormat {
+                format: CF_DIB,
+                data: vec![1, 2, 3],
+            }],
+            vec![CF_BITMAP],
+        );
+
+        assert!(!snapshot.is_empty());
+        assert!(!snapshot.has_only_unsupported_formats());
+        assert!(snapshot.ensure_restorable().is_ok());
     }
 
     #[test]

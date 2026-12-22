@@ -60,7 +60,93 @@ describe("openaiCompatibleTranscribeAudio", () => {
         },
         language: "en",
         prompt: "vocab",
+        provider: {
+          allow_fallbacks: true,
+          data_collection: "deny",
+          zdr: false,
+        },
       });
+    });
+
+    it("forwards provider routing preferences", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "hello" }));
+      const providerRouting = {
+        order: ["anthropic"],
+        data_collection: "allow" as const,
+        zdr: true,
+      };
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3",
+        blob: createAudio(8),
+        ext: "wav",
+        providerRouting,
+      });
+
+      const payload = JSON.parse(tauriFetch.mock.calls[0][1].body);
+      expect(payload.provider).toEqual({
+        order: ["anthropic"],
+        allow_fallbacks: true,
+        data_collection: "allow",
+        zdr: true,
+      });
+    });
+
+    it("forwards the abort signal to fetch", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "hello" }));
+      const controller = new AbortController();
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3",
+        blob: createAudio(8),
+        ext: "wav",
+        signal: controller.signal,
+      });
+
+      expect(tauriFetch.mock.calls[0][1].signal).toBe(controller.signal);
+    });
+
+    it("aborts the underlying fetch when the signal cancels", async () => {
+      const controller = new AbortController();
+      tauriFetch.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
+      );
+
+      const pending = openaiCompatibleTranscribeAudio({
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3",
+        blob: createAudio(8),
+        ext: "wav",
+        signal: controller.signal,
+      });
+      controller.abort();
+
+      await expect(pending).rejects.toThrow("aborted");
+    });
+
+    it("rejects plaintext http OpenRouter urls without sending data", async () => {
+      for (const baseUrl of [
+        "http://openrouter.ai",
+        "http://api.openrouter.ai/api/v1",
+      ]) {
+        await expect(
+          openaiCompatibleTranscribeAudio({
+            baseUrl,
+            model: "openai/whisper-large-v3",
+            apiKey: "or-key",
+            blob: createAudio(8),
+            ext: "wav",
+          }),
+        ).rejects.toThrow(/HTTPS/);
+      }
+      expect(tauriFetch).not.toHaveBeenCalled();
     });
 
     it("omits empty prompt and auto/empty language", async () => {
@@ -88,6 +174,11 @@ describe("openaiCompatibleTranscribeAudio", () => {
           data: Buffer.from(blob).toString("base64"),
           format: "wav",
         },
+        provider: {
+          allow_fallbacks: true,
+          data_collection: "deny",
+          zdr: false,
+        },
       });
     });
 
@@ -112,6 +203,11 @@ describe("openaiCompatibleTranscribeAudio", () => {
         input_audio: {
           data: Buffer.from(blob).toString("base64"),
           format: "wav",
+        },
+        provider: {
+          allow_fallbacks: true,
+          data_collection: "deny",
+          zdr: false,
         },
       });
       expect(payload).not.toHaveProperty("prompt");
@@ -139,6 +235,11 @@ describe("openaiCompatibleTranscribeAudio", () => {
           format: "wav",
         },
         prompt: "vocab",
+        provider: {
+          allow_fallbacks: true,
+          data_collection: "deny",
+          zdr: false,
+        },
       });
     });
 
@@ -257,6 +358,21 @@ describe("openaiCompatibleTranscribeAudio", () => {
       const formData = tauriFetch.mock.calls[0][1].body as FormData;
       expect(formData.has("prompt")).toBe(false);
       expect(formData.has("language")).toBe(false);
+    });
+
+    it("forwards the abort signal to fetch", async () => {
+      tauriFetch.mockResolvedValueOnce(jsonResponse({ text: "ok" }));
+      const controller = new AbortController();
+
+      await openaiCompatibleTranscribeAudio({
+        baseUrl: "http://127.0.0.1:8080/v1",
+        model: "whisper-1",
+        blob: createAudio(4),
+        ext: "wav",
+        signal: controller.signal,
+      });
+
+      expect(tauriFetch.mock.calls[0][1].signal).toBe(controller.signal);
     });
   });
 

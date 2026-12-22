@@ -5,6 +5,7 @@ import {
   MAX_HISTORY_RETENTION_LIMIT,
   MIN_HISTORY_RETENTION_LIMIT,
   normalizeHistoryRetentionLimit,
+  resolveHistoryRetentionLimit,
 } from "./history-retention.utils";
 
 describe("normalizeHistoryRetentionLimit", () => {
@@ -86,6 +87,28 @@ describe("getEffectiveHistoryRetentionLimit", () => {
     );
     expect(getEffectiveHistoryRetentionLimit(undefined)).toBe(
       DEFAULT_HISTORY_RETENTION_LIMIT,
+    );
+  });
+});
+
+describe("resolveHistoryRetentionLimit", () => {
+  it("returns null while preferences are unknown", () => {
+    expect(resolveHistoryRetentionLimit(null)).toBeNull();
+    expect(resolveHistoryRetentionLimit(undefined)).toBeNull();
+  });
+
+  it("uses the default for loaded preferences without a stored limit", () => {
+    expect(resolveHistoryRetentionLimit({} as never)).toBe(
+      DEFAULT_HISTORY_RETENTION_LIMIT,
+    );
+  });
+
+  it("normalizes the stored limit once preferences are loaded", () => {
+    expect(resolveHistoryRetentionLimit({ historyRetentionLimit: 35 })).toBe(
+      35,
+    );
+    expect(resolveHistoryRetentionLimit({ historyRetentionLimit: 0 })).toBe(
+      MIN_HISTORY_RETENTION_LIMIT,
     );
   });
 });

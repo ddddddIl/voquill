@@ -62,6 +62,7 @@ const createClient = (
   apiKey: string,
   baseUrl?: string,
   customFetch?: CustomFetch,
+  maxRetries = 2,
 ) => {
   // `dangerouslyAllowBrowser` is needed because this runs on a desktop tauri app.
   // The Tauri app doesn't run in a web browser and encrypts API keys locally, so this
@@ -71,7 +72,51 @@ const createClient = (
     baseURL: baseUrl,
     dangerouslyAllowBrowser: true,
     fetch: customFetch,
+    maxRetries,
   });
+};
+
+const RETRYABLE_STATUS_CODES = new Set([408, 409, 425, 429]);
+
+const readErrorStatus = (error: unknown): number | null => {
+  if (typeof error !== "object" || error === null) {
+    return null;
+  }
+
+  const record = error as Record<string, unknown>;
+  const response = record.response;
+  const candidates = [
+    record.status,
+    record.statusCode,
+    typeof response === "object" && response !== null
+      ? (response as Record<string, unknown>).status
+      : undefined,
+  ];
+
+  for (const value of candidates) {
+    if (typeof value === "number" && Number.isInteger(value)) {
+      return value;
+    }
+  }
+
+  return null;
+};
+
+const isRetryableOpenAIError = (error: unknown): boolean => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    (error as Record<string, unknown>).name === "AbortError"
+  ) {
+    return false;
+  }
+
+  const status = readErrorStatus(error);
+  if (status === null) {
+    return true;
+  }
+
+  return RETRYABLE_STATUS_CODES.has(status) || status >= 500;
 };
 
 export type OpenAITranscriptionArgs = {
@@ -96,26 +141,27 @@ export const openaiTranscribeAudio = async ({
   prompt,
   language,
 }: OpenAITranscriptionArgs): Promise<OpenAITranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const client = createClient(apiKey);
+  const client = createClient(apiKey, undefined, undefined, 0);
 
+  const response = await retry({
+    retries: 3,
+    shouldRetry: isRetryableOpenAIError,
+    fn: async () => {
       const file = await toFile(blob, `audio.${ext}`);
-      const response = await client.audio.transcriptions.create({
+      return client.audio.transcriptions.create({
         file,
         model,
         prompt,
         language: language && language !== "auto" ? language : undefined,
       });
-
-      if (!response.text) {
-        throw new Error("Transcription failed");
-      }
-
-      return { text: response.text, wordsUsed: countWords(response.text) };
     },
   });
+
+  if (!response.text) {
+    throw new Error("Transcription failed");
+  }
+
+  return { text: response.text, wordsUsed: countWords(response.text) };
 };
 
 export type OpenAIGenerateTextArgs = {
@@ -144,28 +190,29 @@ export const openaiGenerateTextResponse = async ({
   jsonResponse,
   customFetch,
 }: OpenAIGenerateTextArgs): Promise<OpenAIGenerateResponseOutput> => {
-  return retry({
+  const client = createClient(apiKey, baseUrl, customFetch, 0);
+
+  const messages: ChatCompletionMessageParam[] = [];
+  if (system) {
+    messages.push({ role: "system", content: system });
+  }
+
+  const userParts: ChatCompletionContentPart[] = [];
+  for (const url of imageUrls) {
+    userParts.push({
+      type: "image_url",
+      image_url: { url },
+    });
+  }
+
+  userParts.push({ type: "text", text: prompt });
+  messages.push({ role: "user", content: userParts });
+
+  const response = await retry({
     retries: 3,
-    fn: async () => {
-      const client = createClient(apiKey, baseUrl, customFetch);
-
-      const messages: ChatCompletionMessageParam[] = [];
-      if (system) {
-        messages.push({ role: "system", content: system });
-      }
-
-      const userParts: ChatCompletionContentPart[] = [];
-      for (const url of imageUrls) {
-        userParts.push({
-          type: "image_url",
-          image_url: { url },
-        });
-      }
-
-      userParts.push({ type: "text", text: prompt });
-      messages.push({ role: "user", content: userParts });
-
-      const response = await client.chat.completions.create({
+    shouldRetry: isRetryableOpenAIError,
+    fn: () =>
+      client.chat.completions.create({
         messages,
         model,
         temperature: 1,
@@ -182,25 +229,24 @@ export const openaiGenerateTextResponse = async ({
               },
             }
           : undefined,
-      });
-
-      console.log("openai llm usage:", response.usage);
-      if (!response.choices || response.choices.length === 0) {
-        throw new Error("No response from OpenAI");
-      }
-
-      const result = response.choices[0].message.content;
-      if (!result) {
-        throw new Error("Content is empty");
-      }
-
-      const content = contentToString(result);
-      return {
-        text: content,
-        tokensUsed: response.usage?.total_tokens ?? countWords(content),
-      };
-    },
+      }),
   });
+
+  console.log("openai llm usage:", response.usage);
+  if (!response.choices || response.choices.length === 0) {
+    throw new Error("No response from OpenAI");
+  }
+
+  const result = response.choices[0].message.content;
+  if (!result) {
+    throw new Error("Content is empty");
+  }
+
+  const content = contentToString(result);
+  return {
+    text: content,
+    tokensUsed: response.usage?.total_tokens ?? countWords(content),
+  };
 };
 
 export type OpenAITestIntegrationArgs = {

@@ -70,7 +70,7 @@ const hasProviderRouting = (
 ): providerRouting is OpenRouterProviderRouting =>
   Boolean(
     providerRouting &&
-      Object.values(providerRouting).some((value) => value !== undefined),
+    Object.values(providerRouting).some((value) => value !== undefined),
   );
 
 export const parseRetryAfterMs = (
@@ -111,10 +111,14 @@ const readRetryAfterHeader = (response: Response): string | null => {
 /**
  * Create OpenAI client configured for OpenRouter
  */
-const createClient = (apiKey: string, customFetch?: CustomFetch) => {
+const createClient = (
+  apiKey: string,
+  customFetch?: CustomFetch,
+  baseUrl?: string,
+) => {
   return new OpenAI({
     apiKey: apiKey.trim(),
-    baseURL: OPENROUTER_BASE_URL,
+    baseURL: normalizeBaseUrl(baseUrl),
     dangerouslyAllowBrowser: true,
     fetch: customFetch,
     maxRetries: 0,
@@ -202,6 +206,7 @@ export const openrouterFetchProviders = async ({
 
 export type OpenRouterGenerateTextArgs = {
   apiKey: string;
+  baseUrl?: string;
   model?: string;
   system?: string;
   prompt: string;
@@ -221,6 +226,7 @@ export type OpenRouterGenerateTextOutput = {
  */
 export const openrouterGenerateTextResponse = async ({
   apiKey,
+  baseUrl,
   model = OPENROUTER_DEFAULT_MODEL,
   system,
   prompt,
@@ -228,7 +234,7 @@ export const openrouterGenerateTextResponse = async ({
   providerRouting,
   customFetch,
 }: OpenRouterGenerateTextArgs): Promise<OpenRouterGenerateTextOutput> => {
-  const client = createClient(apiKey, customFetch);
+  const client = createClient(apiKey, customFetch, baseUrl);
 
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
   if (system) {
@@ -306,8 +312,7 @@ export const openrouterTestIntegration = async ({
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "");
-    const detail =
-      errorText.trim() || response.statusText || "Unknown error";
+    const detail = errorText.trim() || response.statusText || "Unknown error";
     throw new Error(
       `OpenRouter API key test failed (${response.status}): ${detail}`,
     );
@@ -329,6 +334,7 @@ export type OpenRouterTranscribeAudioArgs = {
   prompt?: string;
   language?: string;
   providerRouting?: OpenRouterProviderRouting;
+  signal?: AbortSignal;
   customFetch?: CustomFetch;
 };
 
@@ -355,6 +361,7 @@ export const openrouterTranscribeAudio = async ({
   prompt,
   language,
   providerRouting,
+  signal,
   customFetch,
 }: OpenRouterTranscribeAudioArgs): Promise<OpenRouterTranscribeAudioOutput> => {
   const fetchFn = customFetch ?? globalThis.fetch;
@@ -398,6 +405,7 @@ export const openrouterTranscribeAudio = async ({
     method: "POST",
     headers,
     body: JSON.stringify(requestBody),
+    signal,
   });
 
   if (!response.ok) {
@@ -428,6 +436,7 @@ export const openrouterTranscribeAudio = async ({
 
 export type OpenRouterStreamChatArgs = {
   apiKey: string;
+  baseUrl?: string;
   model: string;
   input: LlmChatInput;
   providerRouting?: OpenRouterProviderRouting;
@@ -436,12 +445,13 @@ export type OpenRouterStreamChatArgs = {
 
 export async function* openrouterStreamChat({
   apiKey,
+  baseUrl,
   model,
   input,
   providerRouting,
   customFetch,
 }: OpenRouterStreamChatArgs): AsyncGenerator<LlmStreamEvent> {
-  const client = createClient(apiKey, customFetch);
+  const client = createClient(apiKey, customFetch, baseUrl);
   const extraBody = hasProviderRouting(providerRouting)
     ? { provider: providerRouting }
     : undefined;

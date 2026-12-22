@@ -76,6 +76,8 @@ rust_macos_pill = { path = "../../../packages/rust_macos_pill" }
 [target.'cfg(target_os = "linux")'.dependencies]
 enigo = "0.1"
 arboard = { version = "3", features = ["wayland-data-control"] }
+wl-clipboard-rs = "0.9"
+x11rb = "0.13"
 gtk = { version = "0.18", package = "gtk" }
 x11 = "2.21"
 libpulse-binding = "2"

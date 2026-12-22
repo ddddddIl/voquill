@@ -8,6 +8,14 @@ export abstract class BaseMemberRepo extends BaseRepo {
   abstract getMyMember(): Promise<Nullable<Member>>;
 }
 
+export class DisabledMemberRepo extends BaseMemberRepo {
+  async tryInitialize(): Promise<void> {}
+
+  async getMyMember(): Promise<Nullable<Member>> {
+    return null;
+  }
+}
+
 export class CloudMemberRepo extends BaseMemberRepo {
   async tryInitialize(): Promise<void> {
     await invokeHandler("member/tryInitialize", {});

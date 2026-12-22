@@ -2,15 +2,15 @@
 
 use arboard::{Clipboard, ImageData, SetExtLinux};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
+use wl_clipboard_rs::paste::{get_mime_types, ClipboardType, Error as WaylandPasteError, Seat};
+use x11rb::protocol::xproto::ConnectionExt;
 
 pub const DEFAULT_PASTE_TIMEOUT_MS: u64 = 800;
 
-static CLIPBOARD_HOLD: Mutex<Option<(u64, Clipboard)>> = Mutex::new(None);
-static PASTE_COUNT: AtomicU64 = AtomicU64::new(0);
+static CLIPBOARD_HOLD: Mutex<Option<Clipboard>> = Mutex::new(None);
 
 #[derive(Debug, Clone)]
 pub enum ClipboardSnapshot {
@@ -18,17 +18,14 @@ pub enum ClipboardSnapshot {
     Image(ImageData<'static>),
     FileList(Vec<PathBuf>),
     Html(String),
+    Empty,
     Unsupported,
 }
 
-fn lock_clipboard() -> MutexGuard<'static, Option<(u64, Clipboard)>> {
+fn lock_clipboard() -> MutexGuard<'static, Option<Clipboard>> {
     CLIPBOARD_HOLD
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn next_paste_id() -> u64 {
-    PASTE_COUNT.fetch_add(1, Ordering::SeqCst) + 1
 }
 
 fn effective_timeout_ms(timeout_ms: u64) -> u64 {
@@ -39,17 +36,13 @@ fn effective_timeout_ms(timeout_ms: u64) -> u64 {
     }
 }
 
-fn hold_entry(hold: &mut Option<(u64, Clipboard)>) -> Result<&mut (u64, Clipboard), String> {
+fn ensure_clipboard(hold: &mut Option<Clipboard>) -> Result<&mut Clipboard, String> {
     if hold.is_none() {
         let clipboard = Clipboard::new().map_err(|err| format!("clipboard unavailable: {err}"))?;
-        *hold = Some((0, clipboard));
+        *hold = Some(clipboard);
     }
     hold.as_mut()
         .ok_or_else(|| "clipboard unavailable".to_string())
-}
-
-fn ensure_clipboard(hold: &mut Option<(u64, Clipboard)>) -> Result<&mut Clipboard, String> {
-    Ok(&mut hold_entry(hold)?.1)
 }
 
 trait SnapshotReader {
@@ -78,10 +71,13 @@ impl SnapshotReader for Clipboard {
 }
 
 fn capture_snapshot(clipboard: &mut Clipboard) -> Result<ClipboardSnapshot, String> {
-    capture_snapshot_from(clipboard)
+    capture_snapshot_from(clipboard, clipboard_is_empty)
 }
 
-fn capture_snapshot_from(reader: &mut impl SnapshotReader) -> Result<ClipboardSnapshot, String> {
+fn capture_snapshot_from(
+    reader: &mut impl SnapshotReader,
+    probe_empty: impl FnOnce() -> Result<bool, String>,
+) -> Result<ClipboardSnapshot, String> {
     match reader.read_file_list() {
         Ok(files) if !files.is_empty() => return Ok(ClipboardSnapshot::FileList(files)),
         Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
@@ -102,18 +98,48 @@ fn capture_snapshot_from(reader: &mut impl SnapshotReader) -> Result<ClipboardSn
         Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
         Err(err) => return Err(format!("failed to read clipboard html: {err}")),
     }
-    Ok(ClipboardSnapshot::Unsupported)
+    if probe_empty()? {
+        Ok(ClipboardSnapshot::Empty)
+    } else {
+        Ok(ClipboardSnapshot::Unsupported)
+    }
 }
 
-fn should_restore(
-    hold: &mut Option<(u64, Clipboard)>,
-    paste_id: u64,
-    text: &str,
-) -> Result<bool, String> {
-    let (tag, clipboard) = hold_entry(hold)?;
-    if *tag != paste_id || PASTE_COUNT.load(Ordering::SeqCst) != paste_id {
-        return Ok(false);
+fn clipboard_is_empty() -> Result<bool, String> {
+    if crate::platform::linux::detect::is_wayland() {
+        wayland_clipboard_is_empty()
+    } else {
+        x11_clipboard_is_empty()
     }
+}
+
+fn x11_clipboard_is_empty() -> Result<bool, String> {
+    let (connection, _) = x11rb::connect(None)
+        .map_err(|err| format!("failed to connect to X11 display: {err}"))?;
+    let clipboard_atom = connection
+        .intern_atom(false, b"CLIPBOARD")
+        .map_err(|err| format!("failed to request CLIPBOARD atom: {err}"))?
+        .reply()
+        .map_err(|err| format!("failed to resolve CLIPBOARD atom: {err}"))?
+        .atom;
+    let owner = connection
+        .get_selection_owner(clipboard_atom)
+        .map_err(|err| format!("failed to query clipboard owner: {err}"))?
+        .reply()
+        .map_err(|err| format!("failed to read clipboard owner: {err}"))?
+        .owner;
+    Ok(owner == x11rb::NONE)
+}
+
+fn wayland_clipboard_is_empty() -> Result<bool, String> {
+    match get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
+        Ok(mime_types) => Ok(mime_types.is_empty()),
+        Err(WaylandPasteError::ClipboardEmpty) => Ok(true),
+        Err(err) => Err(format!("failed to inspect Wayland clipboard: {err}")),
+    }
+}
+
+fn should_restore(clipboard: &mut Clipboard, text: &str) -> Result<bool, String> {
     match clipboard.get().text() {
         Ok(current) => Ok(current == text),
         Err(arboard::Error::ContentNotAvailable) => Ok(false),
@@ -147,6 +173,7 @@ trait SnapshotWriter {
         exclude_from_history: bool,
     ) -> Result<(), arboard::Error>;
     fn write_html(&mut self, html: &str, exclude_from_history: bool) -> Result<(), arboard::Error>;
+    fn clear_clipboard(&mut self) -> Result<(), arboard::Error>;
 }
 
 impl SnapshotWriter for Clipboard {
@@ -197,6 +224,10 @@ impl SnapshotWriter for Clipboard {
         };
         set.html(html.to_string(), None)
     }
+
+    fn clear_clipboard(&mut self) -> Result<(), arboard::Error> {
+        self.clear()
+    }
 }
 
 fn restore_into(
@@ -217,7 +248,21 @@ fn restore_into(
         ClipboardSnapshot::Html(html) => writer
             .write_html(&html, exclude_from_history)
             .map_err(|err| format!("failed to restore clipboard html: {err}")),
-        ClipboardSnapshot::Unsupported => Ok(()),
+        ClipboardSnapshot::Empty => {
+            writer
+                .clear_clipboard()
+                .map_err(|err| format!("failed to clear clipboard: {err}"))?;
+            Ok(())
+        }
+        ClipboardSnapshot::Unsupported => {
+            writer
+                .clear_clipboard()
+                .map_err(|err| format!("failed to clear clipboard: {err}"))?;
+            Err(
+                "original clipboard content format is not supported and could not be restored"
+                    .to_string(),
+            )
+        }
     }
 }
 
@@ -232,28 +277,14 @@ pub fn restore_snapshot(
     exclude_from_history: bool,
 ) -> Result<(), String> {
     let mut hold = lock_clipboard();
-    let restore_id = next_paste_id();
-    {
-        let clipboard = ensure_clipboard(&mut hold)?;
-        restore_into(&mut *clipboard, snapshot, exclude_from_history)?;
-    }
-    if let Some((tag, _)) = hold.as_mut() {
-        *tag = restore_id;
-    }
-    Ok(())
+    let clipboard = ensure_clipboard(&mut hold)?;
+    restore_into(clipboard, snapshot, exclude_from_history)
 }
 
 pub fn copy_text(text: &str, exclude_from_history: bool) -> Result<(), String> {
     let mut hold = lock_clipboard();
-    let paste_id = next_paste_id();
-    {
-        let clipboard = ensure_clipboard(&mut hold)?;
-        set_text(clipboard, text, exclude_from_history)?;
-    }
-    if let Some((tag, _)) = hold.as_mut() {
-        *tag = paste_id;
-    }
-    Ok(())
+    let clipboard = ensure_clipboard(&mut hold)?;
+    set_text(clipboard, text, exclude_from_history)
 }
 
 pub fn safe_paste_with_fn<F>(
@@ -265,18 +296,18 @@ pub fn safe_paste_with_fn<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
-    let (paste_id, snapshot) = {
-        let mut hold = lock_clipboard();
-        let paste_id = next_paste_id();
-        let snapshot = {
-            let clipboard = ensure_clipboard(&mut hold)?;
-            let snapshot = capture_snapshot(clipboard)?;
-            set_text(clipboard, text, exclude_from_history)?;
-            snapshot
-        };
-        let (tag, _) = hold_entry(&mut hold)?;
-        *tag = paste_id;
-        (paste_id, snapshot)
+    let mut hold = lock_clipboard();
+    let snapshot = {
+        let clipboard = ensure_clipboard(&mut hold)?;
+        let snapshot = capture_snapshot(clipboard)?;
+        if matches!(snapshot, ClipboardSnapshot::Unsupported) {
+            return Err(
+                "clipboard contains content in an unsupported format; refusing to overwrite it"
+                    .to_string(),
+            );
+        }
+        set_text(clipboard, text, exclude_from_history)?;
+        snapshot
     };
 
     let send_error = match send_paste_keys() {
@@ -288,14 +319,11 @@ where
     };
 
     let restore_result = (|| -> Result<(), String> {
-        let mut hold = lock_clipboard();
-        if !should_restore(&mut hold, paste_id, text)? {
+        let clipboard = ensure_clipboard(&mut hold)?;
+        if !should_restore(clipboard, text)? {
             return Ok(());
         }
-        let (tag, clipboard) = hold_entry(&mut hold)?;
-        restore_into(&mut *clipboard, snapshot, exclude_from_history)?;
-        *tag = next_paste_id();
-        Ok(())
+        restore_into(clipboard, snapshot, exclude_from_history)
     })();
 
     match (send_error, restore_result) {
@@ -345,6 +373,7 @@ mod tests {
     #[derive(Default)]
     struct FakeWriter {
         writes: Vec<(String, bool)>,
+        cleared: bool,
     }
 
     impl SnapshotWriter for FakeWriter {
@@ -384,6 +413,11 @@ mod tests {
             self.writes.push((format!("html:{html}"), exclude_from_history));
             Ok(())
         }
+
+        fn clear_clipboard(&mut self) -> Result<(), arboard::Error> {
+            self.cleared = true;
+            Ok(())
+        }
     }
 
     #[test]
@@ -394,7 +428,7 @@ mod tests {
             html: None,
         };
 
-        match capture_snapshot_from(&mut reader).unwrap() {
+        match capture_snapshot_from(&mut reader, || Ok(false)).unwrap() {
             ClipboardSnapshot::FileList(files) => {
                 assert_eq!(files, vec![PathBuf::from("/tmp/a.txt")]);
             }
@@ -410,7 +444,7 @@ mod tests {
             html: Some("<b>hello</b>".to_string()),
         };
 
-        match capture_snapshot_from(&mut reader).unwrap() {
+        match capture_snapshot_from(&mut reader, || Ok(false)).unwrap() {
             ClipboardSnapshot::Html(html) => assert_eq!(html, "<b>hello</b>"),
             other => panic!("unexpected snapshot: {other:?}"),
         }
@@ -424,10 +458,25 @@ mod tests {
             html: Some("<b>hello</b>".to_string()),
         };
 
-        match capture_snapshot_from(&mut reader).unwrap() {
+        match capture_snapshot_from(&mut reader, || Err("probe should not run".to_string())).unwrap()
+        {
             ClipboardSnapshot::Text(text) => assert_eq!(text, "hello"),
             other => panic!("unexpected snapshot: {other:?}"),
         }
+    }
+
+    #[test]
+    fn marks_confirmed_empty_clipboard_as_empty() {
+        let mut reader = FakeReader {
+            text: None,
+            file_list: None,
+            html: None,
+        };
+
+        assert!(matches!(
+            capture_snapshot_from(&mut reader, || Ok(true)).unwrap(),
+            ClipboardSnapshot::Empty
+        ));
     }
 
     #[test]
@@ -439,17 +488,42 @@ mod tests {
         };
 
         assert!(matches!(
-            capture_snapshot_from(&mut reader).unwrap(),
+            capture_snapshot_from(&mut reader, || Ok(false)).unwrap(),
             ClipboardSnapshot::Unsupported
         ));
     }
 
     #[test]
-    fn restoring_unsupported_snapshot_leaves_clipboard_untouched() {
+    fn propagates_clipboard_probe_failure() {
+        let mut reader = FakeReader {
+            text: None,
+            file_list: None,
+            html: None,
+        };
+
+        let error = capture_snapshot_from(&mut reader, || Err("probe failed".to_string()))
+            .unwrap_err();
+        assert_eq!(error, "probe failed");
+    }
+
+    #[test]
+    fn restoring_empty_snapshot_clears_clipboard() {
         let mut writer = FakeWriter::default();
 
-        restore_into(&mut writer, ClipboardSnapshot::Unsupported, false).unwrap();
+        restore_into(&mut writer, ClipboardSnapshot::Empty, false).unwrap();
 
+        assert!(writer.cleared);
+        assert!(writer.writes.is_empty());
+    }
+
+    #[test]
+    fn restoring_unsupported_snapshot_clears_transcription_and_fails() {
+        let mut writer = FakeWriter::default();
+
+        let error = restore_into(&mut writer, ClipboardSnapshot::Unsupported, false).unwrap_err();
+
+        assert!(error.contains("not supported"));
+        assert!(writer.cleared);
         assert!(writer.writes.is_empty());
     }
 
@@ -477,5 +551,6 @@ mod tests {
                 ("html:<b>hello</b>".to_string(), false),
             ]
         );
+        assert!(!writer.cleared);
     }
 }

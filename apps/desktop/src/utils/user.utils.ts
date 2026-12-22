@@ -53,6 +53,9 @@ export const getIsDictationUnlocked = (state: AppState): boolean => {
 };
 
 export const getHasCloudAccess = (state: AppState): boolean => {
+  if (state.local.pureModeEnabled) {
+    return false;
+  }
   const effectivePlan = getEffectivePlan(state);
   return effectivePlan !== "community";
 };
@@ -62,6 +65,9 @@ const resolveMode = <T extends string>(
   mode: T | null,
   fallback: T,
 ): T => {
+  if (mode === "cloud" && state.local.pureModeEnabled) {
+    return fallback;
+  }
   return mode ?? (getHasCloudAccess(state) ? ("cloud" as T) : fallback);
 };
 

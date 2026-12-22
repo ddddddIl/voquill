@@ -479,14 +479,11 @@ where
     F: FnOnce() -> Result<(), String>,
 {
     let _pool = AutoreleasePool::new()?;
-    let (snapshot, written_change_count) = {
-        let _guard = lock_clipboard();
-        let pasteboard = general_pasteboard()?;
-        let snapshot = snapshot_unlocked(pasteboard)?;
-        let written_change_count =
-            write_with_snapshot_guard_unlocked(pasteboard, text, exclude_from_history, &snapshot)?;
-        (snapshot, written_change_count)
-    };
+    let _guard = lock_clipboard();
+    let pasteboard = general_pasteboard()?;
+    let snapshot = snapshot_unlocked(pasteboard)?;
+    let written_change_count =
+        write_with_snapshot_guard_unlocked(pasteboard, text, exclude_from_history, &snapshot)?;
 
     let send_error = match send_paste_keys() {
         Ok(()) => {
@@ -496,12 +493,8 @@ where
         Err(err) => Some(err),
     };
 
-    let restore_result = (|| -> Result<(), String> {
-        let _guard = lock_clipboard();
-        let pasteboard = general_pasteboard()?;
-        restore_snapshot_unlocked(pasteboard, &snapshot, written_change_count)?;
-        Ok(())
-    })();
+    let restore_result = restore_snapshot_unlocked(pasteboard, &snapshot, written_change_count)
+        .map(|_| ());
 
     match (send_error, restore_result) {
         (None, Ok(())) => Ok(()),

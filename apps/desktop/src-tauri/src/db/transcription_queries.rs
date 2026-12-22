@@ -135,7 +135,7 @@ pub async fn fetch_transcriptions(
                 remote_status,
                 remote_device_id
          FROM transcriptions
-         ORDER BY timestamp DESC
+         ORDER BY timestamp DESC, rowid DESC
          LIMIT ?1 OFFSET ?2",
     )
     .bind(limit as i64)
@@ -242,22 +242,44 @@ pub async fn update_transcription(
     row_to_transcription(row)
 }
 
-pub async fn delete_transcription(pool: SqlitePool, id: &str) -> Result<(), sqlx::Error> {
+pub async fn delete_transcription(
+    pool: SqlitePool,
+    id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+
+    let audio_path: Option<String> = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT audio_path
+         FROM transcriptions
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .flatten();
+
     sqlx::query(
         "DELETE FROM transcriptions
          WHERE id = ?1",
     )
     .bind(id)
-    .execute(&pool)
+    .execute(&mut *transaction)
     .await?;
 
-    Ok(())
+    transaction.commit().await?;
+
+    Ok(audio_path)
+}
+
+pub fn clamp_prune_max_count(max_count: u32) -> u32 {
+    max_count.max(1)
 }
 
 pub async fn fetch_prunable_transcriptions(
     pool: SqlitePool,
     max_count: u32,
 ) -> Result<Vec<(String, Option<String>)>, sqlx::Error> {
+    let max_count = clamp_prune_max_count(max_count);
     let rows = sqlx::query(
         "SELECT id, audio_path
          FROM transcriptions
@@ -385,6 +407,85 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(remaining, vec!["newest", "tie-newer"]);
+        });
+    }
+
+    #[test]
+    fn prune_with_zero_max_count_keeps_the_newest_record() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            for item in [
+                transcription("older", 100, false),
+                transcription("newest", 200, false),
+            ] {
+                insert_transcription(pool.clone(), &item).await.unwrap();
+            }
+
+            assert_eq!(clamp_prune_max_count(0), 1);
+
+            let stale = fetch_prunable_transcriptions(pool.clone(), 0)
+                .await
+                .unwrap();
+            let stale_ids: Vec<String> = stale.into_iter().map(|(id, _)| id).collect();
+            assert_eq!(stale_ids, vec!["older"]);
+        });
+    }
+
+    #[test]
+    fn list_uses_the_same_newest_first_order_as_prune() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            for item in [
+                transcription("tie-older", 200, false),
+                transcription("tie-newer", 200, false),
+                transcription("newest", 300, false),
+            ] {
+                insert_transcription(pool.clone(), &item).await.unwrap();
+            }
+
+            let listed = fetch_transcriptions(pool.clone(), 10, 0).await.unwrap();
+            let listed_ids: Vec<String> = listed.into_iter().map(|item| item.id).collect();
+            assert_eq!(listed_ids, vec!["newest", "tie-newer", "tie-older"]);
+
+            let stale = fetch_prunable_transcriptions(pool.clone(), 1)
+                .await
+                .unwrap();
+            let stale_ids: Vec<String> = stale.into_iter().map(|(id, _)| id).collect();
+            assert_eq!(stale_ids, vec!["tie-newer", "tie-older"]);
+        });
+    }
+
+    #[test]
+    fn delete_handles_null_audio_path_and_returns_stored_path() {
+        tauri::async_runtime::block_on(async {
+            let pool = pool().await;
+            insert_transcription(pool.clone(), &transcription("no-audio", 100, true))
+                .await
+                .unwrap();
+            insert_transcription(pool.clone(), &transcription("with-audio", 200, false))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                delete_transcription(pool.clone(), "no-audio").await.unwrap(),
+                None
+            );
+            assert_eq!(
+                delete_transcription(pool.clone(), "with-audio")
+                    .await
+                    .unwrap(),
+                Some("with-audio.wav".to_string())
+            );
+            assert_eq!(
+                delete_transcription(pool.clone(), "missing").await.unwrap(),
+                None
+            );
+
+            let remaining: Vec<String> = sqlx::query_scalar("SELECT id FROM transcriptions")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert!(remaining.is_empty());
         });
     }
 }

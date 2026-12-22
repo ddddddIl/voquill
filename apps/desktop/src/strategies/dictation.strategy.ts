@@ -18,6 +18,7 @@ import type {
 import { getLogger } from "../utils/log.utils";
 import { getMemberExceedsLimitByState } from "../utils/member.utils";
 import { routeTranscriptOutput } from "../utils/output-routing.utils";
+import { getIsPureMode } from "../utils/pure-mode.utils";
 import {
   applyReplacements,
   applySymbolConversions,
@@ -29,6 +30,19 @@ import {
   getMyUserPreferences,
 } from "../utils/user.utils";
 import { BaseStrategy } from "./base.strategy";
+
+const showInsertionFailureToast = async (): Promise<void> => {
+  try {
+    await showToast({
+      message: getIntl().formatMessage({
+        defaultMessage: "Unable to insert transcription.",
+      }),
+      toastType: "error",
+    });
+  } catch (error) {
+    getLogger().error(`Failed to show insertion failure toast: ${error}`);
+  }
+};
 
 export class DictationStrategy extends BaseStrategy {
   private streamedSegmentCount = 0;
@@ -45,7 +59,11 @@ export class DictationStrategy extends BaseStrategy {
   }
 
   private getActiveRemoteTargetDeviceId(): string | null {
-    const prefs = getMyUserPreferences(getAppState());
+    const state = getAppState();
+    if (getIsPureMode(state)) {
+      return null;
+    }
+    const prefs = getMyUserPreferences(state);
     if (!prefs?.remoteOutputEnabled || !prefs.remoteTargetDeviceId) {
       return null;
     }
@@ -83,6 +101,7 @@ export class DictationStrategy extends BaseStrategy {
         });
       } catch (error) {
         getLogger().error(`Failed to paste interim segment: ${error}`);
+        await showInsertionFailureToast();
       }
     });
   }
@@ -204,6 +223,7 @@ export class DictationStrategy extends BaseStrategy {
         } catch (error) {
           getLogger().error(`Failed to deliver recovered transcript: ${error}`);
           showErrorSnackbar(error);
+          await showInsertionFailureToast();
         }
       } else {
         await showToast({
@@ -279,7 +299,11 @@ export class DictationStrategy extends BaseStrategy {
             mode: "dictation",
             currentAppId: args.currentApp?.id ?? null,
           });
-          if (result.remote && result.delivered) {
+          if (
+            !getIsPureMode(getAppState()) &&
+            result.remote &&
+            result.delivered
+          ) {
             remoteStatus = "sent";
             showSnackbar("Transcript sent to paired receiver.", {
               mode: "success",
@@ -294,6 +318,7 @@ export class DictationStrategy extends BaseStrategy {
               ? error.message
               : String(error) || "Unable to insert transcription.",
           );
+          await showInsertionFailureToast();
         }
       }
     } catch (error) {

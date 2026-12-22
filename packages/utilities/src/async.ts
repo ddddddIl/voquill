@@ -7,13 +7,14 @@ export const retry = async <T>(args: {
   fn: () => Promise<T>;
   retries?: number;
   delay?: number;
+  shouldRetry?: (error: unknown) => boolean;
 }): Promise<T> => {
-  const { fn, retries = 3, delay = 20 } = args;
+  const { fn, retries = 3, delay = 20, shouldRetry } = args;
   for (let i = 0; i < retries; i++) {
     try {
       return await fn();
     } catch (error) {
-      if (i < retries - 1) {
+      if (i < retries - 1 && (!shouldRetry || shouldRetry(error))) {
         await delayed(delay);
       } else {
         throw error;

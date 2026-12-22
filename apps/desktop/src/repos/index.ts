@@ -8,7 +8,10 @@ import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import { getLogger } from "../utils/log.utils";
 import { OLLAMA_DEFAULT_URL } from "../utils/ollama.utils";
 import { getIsPureModeActive } from "../utils/pure-mode.utils";
-import { buildOpenAICompatibleUrl } from "../utils/openai-compatible.utils";
+import {
+  buildOpenAICompatibleUrl,
+  isOpenRouterBaseUrl,
+} from "../utils/openai-compatible.utils";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import {
   GenerativePrefs,
@@ -19,7 +22,12 @@ import {
 } from "../utils/user.utils";
 import { BaseApiKeyRepo, LocalApiKeyRepo } from "./api-key.repo";
 import { BaseAppTargetRepo, LocalAppTargetRepo } from "./app-target.repo";
-import { BaseAuthRepo, CloudAuthRepo, EnterpriseAuthRepo } from "./auth.repo";
+import {
+  BaseAuthRepo,
+  CloudAuthRepo,
+  DisabledAuthRepo,
+  EnterpriseAuthRepo,
+} from "./auth.repo";
 import {
   BaseCalendarAccountRepo,
   LocalCalendarAccountRepo,
@@ -28,6 +36,7 @@ import { BaseCalendarRepo, GoogleCalendarRepo } from "./calendar.repo";
 import {
   BaseConfigRepo,
   CloudConfigRepo,
+  DisabledConfigRepo,
   EnterpriseConfigRepo,
 } from "./config.repo";
 import { EnterpriseRepo } from "./enterprise.repo";
@@ -54,6 +63,7 @@ import { BaseHotkeyRepo, LocalHotkeyRepo } from "./hotkey.repo";
 import {
   BaseMemberRepo,
   CloudMemberRepo,
+  DisabledMemberRepo,
   EnterpriseMemberRepo,
 } from "./member.repo";
 import {
@@ -144,6 +154,9 @@ const isEnterprise = () => getIsEnterpriseEnabled();
 const isLoggedIn = () => !!getAppState().auth;
 
 export const getMemberRepo = (): BaseMemberRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledMemberRepo();
+  }
   return isEnterprise() ? new EnterpriseMemberRepo() : new CloudMemberRepo();
 };
 
@@ -162,14 +175,23 @@ export const getTenantRepo = (): Nullable<BaseTenantRepo> => {
 };
 
 export const getConfigRepo = (): BaseConfigRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledConfigRepo();
+  }
   return isEnterprise() ? new EnterpriseConfigRepo() : new CloudConfigRepo();
 };
 
 export const getEnterpriseRepo = (): Nullable<EnterpriseRepo> => {
+  if (getIsPureModeActive()) {
+    return null;
+  }
   return isEnterprise() ? new EnterpriseRepo() : null;
 };
 
 export const getAuthRepo = (): BaseAuthRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledAuthRepo();
+  }
   return isEnterprise() ? new EnterpriseAuthRepo() : new CloudAuthRepo();
 };
 
@@ -284,6 +306,17 @@ const getGenTextRepoInternal = ({
 }): GenerateTextRepoOutput => {
   const state = getAppState();
 
+  if (prefs.mode === "cloud" && getIsPureModeActive()) {
+    return {
+      repo: null,
+      apiKeyId: null,
+      warnings: [
+        ...prefs.warnings,
+        "Voquill Cloud is unavailable in pure mode.",
+      ],
+    };
+  }
+
   if (prefs.mode === "cloud") {
     getLogger().verbose("Using cloud generate text repo with model");
     let repo: BaseGenerateTextRepo;
@@ -321,6 +354,11 @@ const getGenTextRepoInternal = ({
       const providerApiKey = apiKeyRecord?.keyFull || undefined;
       const includeV1Path = apiKeyRecord?.includeV1Path;
       const fullUrl = buildOpenAICompatibleUrl(baseUrl, includeV1Path);
+      const providerRouting = isOpenRouterBaseUrl(fullUrl)
+        ? normalizeOpenRouterProviderRouting(
+            apiKeyRecord?.openRouterConfig?.providerRouting,
+          )
+        : undefined;
       getLogger().verbose(
         `Configuring OpenAI Compatible repo with baseUrl=${fullUrl} and model=${model}`,
       );
@@ -329,6 +367,7 @@ const getGenTextRepoInternal = ({
           fullUrl,
           model,
           providerApiKey,
+          providerRouting,
         );
       } else {
         prefs.warnings.push(
@@ -466,6 +505,14 @@ export const getTranscribeAudioRepo = (
 ): TranscribeAudioRepoOutput => {
   // Prefs captured for a dictation are reused per attempt; never mutate them.
   const warnings = [...prefs.warnings];
+  if (prefs.mode === "cloud" && getIsPureModeActive()) {
+    warnings.push("Voquill Cloud transcription is unavailable in pure mode.");
+    return {
+      repo: new LocalTranscribeAudioRepo(),
+      apiKeyId: null,
+      warnings,
+    };
+  }
   if (prefs.mode === "cloud") {
     let repo: BaseTranscribeAudioRepo;
     if (getIsEnterpriseEnabled()) {
@@ -506,10 +553,16 @@ export const getTranscribeAudioRepo = (
       const providerApiKey = apiKeyRecord?.keyFull || undefined;
       const includeV1Path = apiKeyRecord?.includeV1Path;
       const fullUrl = buildOpenAICompatibleUrl(baseUrl, includeV1Path);
+      const providerRouting = isOpenRouterBaseUrl(fullUrl)
+        ? normalizeOpenRouterProviderRouting(
+            apiKeyRecord?.openRouterConfig?.providerRouting,
+          )
+        : undefined;
       repo = new OpenAICompatibleTranscribeAudioRepo(
         fullUrl,
         model,
         providerApiKey,
+        providerRouting,
       );
     } else if (prefs.provider === "speaches") {
       const state = getAppState();
