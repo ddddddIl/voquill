@@ -1,6 +1,43 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LlmProviderRow } from "../types/llm-provider.types";
-import { selectLlmProvider } from "./ai.service";
+import { selectLlmProvider, transcribeAudio } from "./ai.service";
+
+const { transcribeMock } = vi.hoisted(() => ({
+  transcribeMock: vi.fn(),
+}));
+
+vi.mock("../repo/stt-provider.repo", () => ({
+  listActiveSttProvidersWithKeys: vi.fn(async () => [
+    {
+      id: "stt-1",
+      provider: "groq",
+      name: "Test STT",
+      url: "",
+      api_key_encrypted: "enc",
+      api_key_suffix: "1234",
+      model: "whisper-large-v3",
+      tier: 1,
+      pull_status: "complete",
+      pull_error: null,
+      created_at: new Date(),
+    },
+  ]),
+}));
+
+vi.mock("../repo/llm-provider.repo", () => ({
+  listActiveLlmProvidersWithKeys: vi.fn(async () => []),
+}));
+
+vi.mock("../repo/metrics.repo", () => ({
+  insertMetric: vi.fn(async () => undefined),
+}));
+
+vi.mock("../utils/stt-provider.utils", () => ({
+  createTranscriptionApi: vi.fn(() => ({
+    transcribe: transcribeMock,
+    pullModel: vi.fn(async () => ({ done: true })),
+  })),
+}));
 
 function makeProvider(
   id: string,
@@ -24,10 +61,7 @@ function makeProvider(
 
 describe("selectLlmProvider", () => {
   it("medium request picks tier 2 provider", () => {
-    const providers = [
-      makeProvider("a", 2),
-      makeProvider("b", 3),
-    ];
+    const providers = [makeProvider("a", 2), makeProvider("b", 3)];
     const result = selectLlmProvider(providers, "medium", 0);
     expect(result.id).toBe("a");
   });
@@ -39,10 +73,7 @@ describe("selectLlmProvider", () => {
   });
 
   it("large request only picks tier 3 providers", () => {
-    const providers = [
-      makeProvider("a", 2),
-      makeProvider("b", 3),
-    ];
+    const providers = [makeProvider("a", 2), makeProvider("b", 3)];
     const result = selectLlmProvider(providers, "large", 0);
     expect(result.id).toBe("b");
   });
@@ -74,5 +105,40 @@ describe("selectLlmProvider", () => {
     expect(() => selectLlmProvider([], "medium", 0)).toThrow(
       /No LLM providers configured/,
     );
+  });
+});
+
+describe("transcribeAudio", () => {
+  const auth = {
+    userId: "user-1",
+    email: "test@example.com",
+    isAdmin: false,
+    expiresAt: "",
+  };
+
+  const input = {
+    audioBase64: Buffer.from("audio").toString("base64"),
+    audioMimeType: "audio/wav",
+  };
+
+  it("calls the STT provider once on success", async () => {
+    transcribeMock.mockReset();
+    transcribeMock.mockResolvedValue({ text: "hello world" });
+
+    const result = await transcribeAudio({ auth, input });
+
+    expect(result.text).toBe("hello world");
+    expect(transcribeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a failed STT call", async () => {
+    transcribeMock.mockReset();
+    transcribeMock.mockRejectedValue(new Error("stt failed"));
+
+    await expect(transcribeAudio({ auth, input })).rejects.toThrow(
+      "stt failed",
+    );
+
+    expect(transcribeMock).toHaveBeenCalledTimes(1);
   });
 });

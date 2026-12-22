@@ -22,6 +22,7 @@ export class GroqSttApi extends BaseSttApi {
     this.client = new OpenAI({
       baseURL: "https://api.groq.com/openai/v1",
       apiKey: opts.apiKey,
+      maxRetries: 0,
     });
     this.model = opts.model;
   }
@@ -57,6 +58,7 @@ export class SpeachesSttApi extends BaseSttApi {
     this.client = new OpenAI({
       baseURL: url,
       apiKey: opts.apiKey,
+      maxRetries: 0,
     });
     this.model = opts.model;
     this.baseURL = url;
