@@ -53,6 +53,47 @@ describe("preferences round-trip", () => {
   });
 });
 
+describe("fromLocalPreferences legacy mapping", () => {
+  const baseLocalPrefs = () => toLocalPreferences(createDefaultPreferences());
+
+  it("maps null and legacy paste insertion methods to safe_paste", () => {
+    expect(
+      fromLocalPreferences({ ...baseLocalPrefs(), insertionMethod: null })
+        .insertionMethod,
+    ).toBe("safe_paste");
+    expect(
+      fromLocalPreferences({ ...baseLocalPrefs(), insertionMethod: "paste" })
+        .insertionMethod,
+    ).toBe("safe_paste");
+  });
+
+  it("maps empty newline modes to enter for simulated typing", () => {
+    const loaded = fromLocalPreferences({
+      ...baseLocalPrefs(),
+      insertionMethod: "type",
+      typingNewlineMode: null,
+    });
+    expect(loaded.insertionMethod).toBe("type");
+    expect(loaded.typingNewlineMode).toBe("enter");
+
+    const preserved = fromLocalPreferences({
+      ...baseLocalPrefs(),
+      insertionMethod: "type",
+      typingNewlineMode: "shift_enter",
+    });
+    expect(preserved.typingNewlineMode).toBe("shift_enter");
+  });
+
+  it("maps null clipboard history exclusion to true", () => {
+    expect(
+      fromLocalPreferences({
+        ...baseLocalPrefs(),
+        clipboardExcludeHistory: null,
+      }).clipboardExcludeHistory,
+    ).toBe(true);
+  });
+});
+
 describe("LocalUserPreferencesRepo input capabilities", () => {
   beforeEach(() => {
     invokeMock.mockReset();

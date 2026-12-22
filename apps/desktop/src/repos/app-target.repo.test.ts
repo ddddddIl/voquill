@@ -78,6 +78,36 @@ describe("normalizeAppTarget", () => {
         .insertionMethod,
     ).toBeNull();
   });
+
+  it("defaults empty typing newline modes to enter for simulated typing", () => {
+    expect(
+      normalizeAppTarget(
+        makeTarget({ insertionMethod: "type", typingNewlineMode: null }),
+      ).typingNewlineMode,
+    ).toBe("enter");
+    expect(
+      normalizeAppTarget(
+        makeTarget({ insertionMethod: "type", typingNewlineMode: "" as never }),
+      ).typingNewlineMode,
+    ).toBe("enter");
+    expect(
+      normalizeAppTarget(
+        makeTarget({
+          insertionMethod: "type",
+          typingNewlineMode: "shift_enter",
+        }),
+      ).typingNewlineMode,
+    ).toBe("shift_enter");
+  });
+
+  it("keeps inheritance for app targets without an insertion method", () => {
+    const normalized = normalizeAppTarget(
+      makeTarget({ insertionMethod: null, typingNewlineMode: null }),
+    );
+
+    expect(normalized.insertionMethod).toBeNull();
+    expect(normalized.typingNewlineMode).toBeNull();
+  });
 });
 
 describe("LocalAppTargetRepo", () => {

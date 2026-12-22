@@ -30,6 +30,14 @@ import {
 } from "../utils/user.utils";
 import { BaseStrategy } from "./base.strategy";
 
+const showInsertionFailureToast = (): Promise<void> =>
+  showToast({
+    message: getIntl().formatMessage({
+      defaultMessage: "Unable to insert transcription.",
+    }),
+    toastType: "error",
+  });
+
 export class DictationStrategy extends BaseStrategy {
   private streamedSegmentCount = 0;
   private streamedProcessedText = "";
@@ -83,6 +91,7 @@ export class DictationStrategy extends BaseStrategy {
         });
       } catch (error) {
         getLogger().error(`Failed to paste interim segment: ${error}`);
+        await showInsertionFailureToast();
       }
     });
   }
@@ -204,6 +213,7 @@ export class DictationStrategy extends BaseStrategy {
         } catch (error) {
           getLogger().error(`Failed to deliver recovered transcript: ${error}`);
           showErrorSnackbar(error);
+          await showInsertionFailureToast();
         }
       } else {
         await showToast({
@@ -294,6 +304,7 @@ export class DictationStrategy extends BaseStrategy {
               ? error.message
               : String(error) || "Unable to insert transcription.",
           );
+          await showInsertionFailureToast();
         }
       }
     } catch (error) {

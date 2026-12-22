@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   routeTranscriptOutput: vi.fn(),
   postProcessTranscript: vi.fn(),
   showToast: vi.fn(),
+  showSnackbar: vi.fn(),
+  showErrorSnackbar: vi.fn(),
   realtimeOutputEnabled: false,
   remoteTargetDeviceId: null as string | null,
 }));
@@ -26,8 +28,8 @@ vi.mock(import("../actions/transcribe.actions"), async (importOriginal) => ({
 }));
 vi.mock("../actions/toast.actions", () => ({ showToast: mocks.showToast }));
 vi.mock("../actions/app.actions", () => ({
-  showSnackbar: vi.fn(),
-  showErrorSnackbar: vi.fn(),
+  showSnackbar: mocks.showSnackbar,
+  showErrorSnackbar: mocks.showErrorSnackbar,
 }));
 vi.mock("../i18n", () => ({
   getIntl: () => ({
@@ -200,6 +202,37 @@ describe("DictationStrategy.handleTranscript", () => {
     await pending;
 
     expect(mocks.routeTranscriptOutput).not.toHaveBeenCalled();
+  });
+
+  it("shows a floating error toast when transcript insertion fails", async () => {
+    mocks.routeTranscriptOutput.mockRejectedValue(
+      new Error("safe_paste_text failed: access denied"),
+    );
+    const strategy = new DictationStrategy();
+
+    await strategy.handleTranscript(params());
+
+    expect(mocks.showErrorSnackbar).toHaveBeenCalledWith(
+      "safe_paste_text failed: access denied",
+    );
+    expect(mocks.showToast).toHaveBeenCalledWith({
+      message: "Unable to insert transcription.",
+      toastType: "error",
+    });
+  });
+
+  it("shows a floating error toast when a live segment fails to insert", async () => {
+    mocks.realtimeOutputEnabled = true;
+    mocks.routeTranscriptOutput.mockRejectedValue(new Error("stdin closed"));
+    const strategy = new DictationStrategy();
+
+    strategy.handleInterimSegment("hello there");
+    await strategy.handleTranscript(params());
+
+    expect(mocks.showToast).toHaveBeenCalledWith({
+      message: "Unable to insert transcription.",
+      toastType: "error",
+    });
   });
 
   it("does not deliver a recovered transcript after the dictation was cancelled", async () => {

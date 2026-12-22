@@ -1,5 +1,6 @@
 import {
   AppTarget,
+  DEFAULT_TYPING_NEWLINE_MODE,
   InsertionMethod,
   normalizeInsertionMethod,
   TypingNewlineMode,
@@ -9,11 +10,20 @@ import { assertInsertionMethodSupported } from "../utils/input-capabilities.util
 import { normalizeTypingNewlineMode } from "../utils/output-policy.utils";
 import { BaseRepo } from "./base.repo";
 
-export const normalizeAppTarget = (target: AppTarget): AppTarget => ({
-  ...target,
-  insertionMethod: normalizeInsertionMethod(target.insertionMethod),
-  typingNewlineMode: normalizeTypingNewlineMode(target.typingNewlineMode),
-});
+export const normalizeAppTarget = (target: AppTarget): AppTarget => {
+  const insertionMethod = normalizeInsertionMethod(target.insertionMethod);
+  const typingNewlineMode = normalizeTypingNewlineMode(
+    target.typingNewlineMode,
+  );
+  return {
+    ...target,
+    insertionMethod,
+    typingNewlineMode:
+      insertionMethod === "type" && typingNewlineMode == null
+        ? DEFAULT_TYPING_NEWLINE_MODE
+        : typingNewlineMode,
+  };
+};
 
 export type AppTargetUpsertParams = {
   id: string;

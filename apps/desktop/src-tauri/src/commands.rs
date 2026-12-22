@@ -1616,6 +1616,10 @@ pub fn sync_native_pill_assistant(app: AppHandle, payload: String) {
 #[tauri::command]
 #[specta::specta]
 pub fn copy_to_clipboard(text: String, exclude_from_history: Option<bool>) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+
     let options = crate::platform::clipboard::ClipboardWriteOptions {
         exclude_from_history: exclude_from_history.unwrap_or(false),
     };
