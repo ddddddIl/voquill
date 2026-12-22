@@ -194,6 +194,7 @@ describe("pure mode user materialization", () => {
 
     const state = getAppState();
     expect(state.local.pureModeEnabled).toBe(true);
+    expect(state.auth).toBeNull();
     expect(state.userPrefs).toEqual(preferences);
     expect(state.userById[LOCAL_USER_ID]).toMatchObject({
       id: LOCAL_USER_ID,
@@ -213,7 +214,25 @@ describe("pure mode user materialization", () => {
       wordsTotal: 500,
       streak: 7,
     });
+    expect(state.userById["cloud-user"]).toMatchObject({
+      id: "cloud-user",
+      name: "Cloud User",
+    });
     expect(mocks.savedPreferences).toHaveLength(0);
+  });
+
+  it("clears stale sign-in state when enabling pure mode", async () => {
+    setSignedInState(false);
+
+    await setPureModeEnabled(true);
+
+    const state = getAppState();
+    expect(state.auth).toBeNull();
+    expect(state.local.pureModeEnabled).toBe(true);
+    expect(state.userById[LOCAL_USER_ID]).toMatchObject({
+      id: LOCAL_USER_ID,
+      name: "Cloud User",
+    });
   });
 
   it("creates an onboarded local user when no user row can be copied", async () => {
@@ -291,6 +310,7 @@ describe("pure mode user materialization", () => {
     await setPureModeEnabled(false);
 
     expect(getAppState().local.pureModeEnabled).toBe(false);
+    expect(getAppState().auth?.uid).toBe("cloud-user");
     expect(getAppState().userById[LOCAL_USER_ID].name).toBe("Local User");
     expect(mocks.savedUsers).toHaveLength(0);
   });

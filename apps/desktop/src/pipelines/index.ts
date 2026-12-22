@@ -15,7 +15,10 @@ import {
 } from "../utils/note-audio.utils";
 import { getGenerativePrefs, getTranscriptionPrefs } from "../utils/user.utils";
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
-import { getIsPureModeActive } from "../utils/pure-mode.utils";
+import {
+  getIsPureMode,
+  getIsPureModeActive,
+} from "../utils/pure-mode.utils";
 import {
   createPromptNoteWriter,
   PERSONAL_NOTES_MAX_TOKENS,
@@ -153,7 +156,7 @@ const createVoquillNoteWriter = (api: CloudNoteRepo): NoteWriter => {
 };
 
 const isCloudNoteGenerationBlocked = (state: ReturnType<typeof getAppState>) =>
-  getIsPureModeActive() &&
+  getIsPureMode(state) &&
   (state.settings.aiPostProcessing.mode === "cloud" ||
     getGenerativePrefs(state).mode === "cloud");
 

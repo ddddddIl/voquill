@@ -31,13 +31,18 @@ import {
 } from "../utils/user.utils";
 import { BaseStrategy } from "./base.strategy";
 
-const showInsertionFailureToast = (): Promise<void> =>
-  showToast({
-    message: getIntl().formatMessage({
-      defaultMessage: "Unable to insert transcription.",
-    }),
-    toastType: "error",
-  });
+const showInsertionFailureToast = async (): Promise<void> => {
+  try {
+    await showToast({
+      message: getIntl().formatMessage({
+        defaultMessage: "Unable to insert transcription.",
+      }),
+      toastType: "error",
+    });
+  } catch (error) {
+    getLogger().error(`Failed to show insertion failure toast: ${error}`);
+  }
+};
 
 export class DictationStrategy extends BaseStrategy {
   private streamedSegmentCount = 0;

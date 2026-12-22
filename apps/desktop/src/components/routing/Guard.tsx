@@ -38,7 +38,8 @@ const graph: Graph = {
     edges: [
       {
         to: "routing",
-        condition: (s) => s.isEnterpriseFlavor && s.isLoggedIn,
+        condition: (s) =>
+          s.isEnterpriseFlavor && s.isLoggedIn && !s.isPureMode,
       },
       {
         to: "dashboard",
@@ -55,7 +56,8 @@ const graph: Graph = {
     edges: [
       {
         to: "routing",
-        condition: (s) => s.isEnterpriseFlavor && s.isLoggedIn,
+        condition: (s) =>
+          s.isEnterpriseFlavor && s.isLoggedIn && !s.isPureMode,
       },
       {
         to: "dashboard",
@@ -68,7 +70,8 @@ const graph: Graph = {
     edges: [
       {
         to: "routing",
-        condition: (s) => s.isEnterpriseFlavor && s.isLoggedIn,
+        condition: (s) =>
+          s.isEnterpriseFlavor && s.isLoggedIn && !s.isPureMode,
       },
       {
         to: "welcome",
@@ -79,6 +82,10 @@ const graph: Graph = {
   },
   routing: {
     edges: [
+      {
+        to: "dashboard",
+        condition: (s) => s.isPureMode,
+      },
       {
         to: "welcome",
         condition: (s) => !s.isLoggedIn || !s.isEnterpriseFlavor,
