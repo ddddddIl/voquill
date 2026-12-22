@@ -126,6 +126,7 @@ export type OpenAITranscriptionArgs = {
   ext: string;
   prompt?: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type OpenAITranscribeAudioOutput = {
@@ -140,22 +141,20 @@ export const openaiTranscribeAudio = async ({
   ext,
   prompt,
   language,
+  signal,
 }: OpenAITranscriptionArgs): Promise<OpenAITranscribeAudioOutput> => {
   const client = createClient(apiKey, undefined, undefined, 0);
+  const file = await toFile(blob, `audio.${ext}`);
 
-  const response = await retry({
-    retries: 3,
-    shouldRetry: isRetryableOpenAIError,
-    fn: async () => {
-      const file = await toFile(blob, `audio.${ext}`);
-      return client.audio.transcriptions.create({
-        file,
-        model,
-        prompt,
-        language: language && language !== "auto" ? language : undefined,
-      });
+  const response = await client.audio.transcriptions.create(
+    {
+      file,
+      model,
+      prompt,
+      language: language && language !== "auto" ? language : undefined,
     },
-  });
+    { signal },
+  );
 
   if (!response.text) {
     throw new Error("Transcription failed");

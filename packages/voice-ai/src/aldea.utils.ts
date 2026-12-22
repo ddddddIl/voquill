@@ -1,4 +1,4 @@
-import { retry, countWords } from "@voquill/utilities";
+import { countWords } from "@voquill/utilities";
 
 const ALDEA_API_URL = "https://api.aldea.ai/v1/listen";
 
@@ -7,6 +7,7 @@ export type AldeaTranscriptionArgs = {
   blob: ArrayBuffer | Buffer;
   ext?: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type AldeaTranscribeAudioOutput = {
@@ -34,41 +35,38 @@ type AldeaResponse = {
 export const aldeaTranscribeAudio = async ({
   apiKey,
   blob,
+  signal,
 }: AldeaTranscriptionArgs): Promise<AldeaTranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const bodyData =
-        blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
-      const response = await fetch(ALDEA_API_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
-        },
-        body: bodyData,
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => "Unknown error");
-        throw new Error(
-          `Aldea API request failed with status ${response.status}: ${errorText}`,
-        );
-      }
-
-      const data: AldeaResponse = await response.json();
-
-      const transcript =
-        data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
-
-      if (!transcript) {
-        throw new Error(
-          "Transcription failed: No transcript in Aldea API response",
-        );
-      }
-
-      return { text: transcript, wordsUsed: countWords(transcript) };
+  const bodyData =
+    blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
+  const response = await fetch(ALDEA_API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
     },
+    body: bodyData,
+    signal,
   });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    throw new Error(
+      `Aldea API request failed with status ${response.status}: ${errorText}`,
+    );
+  }
+
+  const data: AldeaResponse = await response.json();
+
+  const transcript =
+    data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+
+  if (!transcript) {
+    throw new Error(
+      "Transcription failed: No transcript in Aldea API response",
+    );
+  }
+
+  return { text: transcript, wordsUsed: countWords(transcript) };
 };
 
 export type AldeaTestIntegrationArgs = {
