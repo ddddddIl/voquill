@@ -51,11 +51,88 @@ import {
   hasCloudModeSelected,
 } from "../../utils/pure-mode.utils";
 import {
+  getEffectiveTranscriptionOptions,
+  MAX_TRANSCRIPTION_CONCURRENCY,
+  MAX_TRANSCRIPTION_MAX_ATTEMPTS,
+  MAX_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+  MIN_TRANSCRIPTION_CONCURRENCY,
+  MIN_TRANSCRIPTION_MAX_ATTEMPTS,
+  MIN_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+  normalizeTranscriptionConcurrency,
+  normalizeTranscriptionMaxAttempts,
+  normalizeTranscriptionMaxSegmentSeconds,
+} from "../../utils/transcription-options.utils";
+import {
   getEffectivePillVisibility,
   getMyUserPreferences,
   getTranscriptionPrefs,
 } from "../../utils/user.utils";
 import { SettingSection } from "../common/SettingSection";
+
+type NumericSettingInputOptions = {
+  value: number;
+  open: boolean;
+  normalize: (value: number) => number;
+  commitValue: (value: number) => void;
+  enabled?: boolean;
+  isInvalid?: (value: number) => boolean;
+};
+
+const useNumericSettingInput = ({
+  value,
+  open,
+  normalize,
+  commitValue,
+  enabled = true,
+  isInvalid,
+}: NumericSettingInputOptions) => {
+  const [input, setInput] = useState(String(value));
+  const lastCommittedValueRef = useRef(value);
+
+  useEffect(() => {
+    lastCommittedValueRef.current = value;
+    if (open) {
+      setInput(String(value));
+    }
+  }, [value, open]);
+
+  const commit = () => {
+    if (!enabled) {
+      return;
+    }
+
+    if (input === "") {
+      setInput(String(value));
+      return;
+    }
+
+    const parsed = Number(input);
+    if (!Number.isFinite(parsed) || isInvalid?.(parsed)) {
+      setInput(String(value));
+      return;
+    }
+
+    const normalized = normalize(parsed);
+    setInput(String(normalized));
+    if (normalized === lastCommittedValueRef.current) {
+      return;
+    }
+
+    lastCommittedValueRef.current = normalized;
+    commitValue(normalized);
+  };
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    setInput(event.target.value);
+  };
+
+  return {
+    input,
+    onChange: handleChange,
+    onBlur: commit,
+    commit,
+  };
+};
 
 export const MoreSettingsDialog = () => {
   const intl = useIntl();
@@ -77,9 +154,13 @@ export const MoreSettingsDialog = () => {
     menuBarIconHidden,
     historyRetentionLimit,
     pureModeEnabled,
+    transcriptionConcurrency,
+    transcriptionMaxSegmentSeconds,
+    transcriptionMaxAttempts,
   ] = useAppStore((state) => {
     const prefs = getMyUserPreferences(state);
     const transcriptionPrefs = getTranscriptionPrefs(state);
+    const transcriptionOptions = getEffectiveTranscriptionOptions(state);
     return [
       state.settings.moreSettingsDialogOpen,
       prefs?.ignoreUpdateDialog ?? false,
@@ -98,82 +179,67 @@ export const MoreSettingsDialog = () => {
       prefs?.menuBarIconHidden ?? false,
       getEffectiveHistoryRetentionLimit(prefs),
       getIsPureMode(state),
+      transcriptionOptions.concurrency,
+      transcriptionOptions.maxSegmentSeconds,
+      transcriptionOptions.maxAttempts,
     ] as const;
   });
-  const [dictationLimitInput, setDictationLimitInput] = useState(
-    String(dictationLimitMinutes),
-  );
-  const lastCommittedDictationLimitMinutesRef = useRef(dictationLimitMinutes);
-  const [historyRetentionInput, setHistoryRetentionInput] = useState(
-    String(historyRetentionLimit),
-  );
-  const lastCommittedHistoryRetentionLimitRef = useRef(historyRetentionLimit);
-
-  useEffect(() => {
-    lastCommittedDictationLimitMinutesRef.current = dictationLimitMinutes;
-    if (open) {
-      setDictationLimitInput(String(dictationLimitMinutes));
-    }
-  }, [dictationLimitMinutes, open]);
-
-  useEffect(() => {
-    lastCommittedHistoryRetentionLimitRef.current = historyRetentionLimit;
-    if (open) {
-      setHistoryRetentionInput(String(historyRetentionLimit));
-    }
-  }, [historyRetentionLimit, open]);
-
-  const commitDictationLimitInput = () => {
-    if (!showDictationLimitSetting) {
-      return;
-    }
-
-    if (dictationLimitInput === "") {
-      setDictationLimitInput(String(dictationLimitMinutes));
-      return;
-    }
-
-    const parsed = Number(dictationLimitInput);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setDictationLimitInput(String(dictationLimitMinutes));
-      return;
-    }
-
-    const normalized = normalizeDictationLimitMinutes(parsed);
-    setDictationLimitInput(String(normalized));
-    if (normalized === lastCommittedDictationLimitMinutesRef.current) {
-      return;
-    }
-
-    lastCommittedDictationLimitMinutesRef.current = normalized;
-    void setDictationLimitMinutes(normalized);
-  };
-
-  const commitHistoryRetentionInput = () => {
-    if (historyRetentionInput === "") {
-      setHistoryRetentionInput(String(historyRetentionLimit));
-      return;
-    }
-
-    const parsed = Number(historyRetentionInput);
-    if (!Number.isFinite(parsed) || parsed < MIN_HISTORY_RETENTION_LIMIT) {
-      setHistoryRetentionInput(String(historyRetentionLimit));
-      return;
-    }
-
-    const normalized = normalizeHistoryRetentionLimit(parsed);
-    setHistoryRetentionInput(String(normalized));
-    if (normalized === lastCommittedHistoryRetentionLimitRef.current) {
-      return;
-    }
-
-    lastCommittedHistoryRetentionLimitRef.current = normalized;
-    void setHistoryRetentionLimit(normalized);
-  };
+  const dictationLimitInput = useNumericSettingInput({
+    value: dictationLimitMinutes,
+    open,
+    enabled: showDictationLimitSetting,
+    normalize: normalizeDictationLimitMinutes,
+    isInvalid: (value) => value < 0,
+    commitValue: (value) => {
+      void setDictationLimitMinutes(value);
+    },
+  });
+  const historyRetentionInput = useNumericSettingInput({
+    value: historyRetentionLimit,
+    open,
+    normalize: normalizeHistoryRetentionLimit,
+    isInvalid: (value) => value < MIN_HISTORY_RETENTION_LIMIT,
+    commitValue: (value) => {
+      void setHistoryRetentionLimit(value);
+    },
+  });
+  const transcriptionConcurrencyInput = useNumericSettingInput({
+    value: transcriptionConcurrency,
+    open,
+    normalize: normalizeTranscriptionConcurrency,
+    commitValue: (value) => {
+      produceAppState((draft) => {
+        draft.local.transcriptionConcurrency = value;
+      });
+    },
+  });
+  const transcriptionMaxSegmentSecondsInput = useNumericSettingInput({
+    value: transcriptionMaxSegmentSeconds,
+    open,
+    normalize: normalizeTranscriptionMaxSegmentSeconds,
+    commitValue: (value) => {
+      produceAppState((draft) => {
+        draft.local.transcriptionMaxSegmentSeconds = value;
+      });
+    },
+  });
+  const transcriptionMaxAttemptsInput = useNumericSettingInput({
+    value: transcriptionMaxAttempts,
+    open,
+    normalize: normalizeTranscriptionMaxAttempts,
+    commitValue: (value) => {
+      produceAppState((draft) => {
+        draft.local.transcriptionMaxAttempts = value;
+      });
+    },
+  });
 
   const handleClose = () => {
-    commitDictationLimitInput();
-    commitHistoryRetentionInput();
+    dictationLimitInput.commit();
+    historyRetentionInput.commit();
+    transcriptionConcurrencyInput.commit();
+    transcriptionMaxSegmentSecondsInput.commit();
+    transcriptionMaxAttemptsInput.commit();
     produceAppState((draft) => {
       draft.settings.moreSettingsDialogOpen = false;
     });
@@ -247,25 +313,6 @@ export const MoreSettingsDialog = () => {
     produceAppState((draft) => {
       draft.local.disableAutoStyleLoading = !event.target.checked;
     });
-  };
-
-  const handleDictationLimitChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
-    setDictationLimitInput(value);
-  };
-
-  const handleDictationLimitBlur = () => {
-    commitDictationLimitInput();
-  };
-
-  const handleHistoryRetentionChange = (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    setHistoryRetentionInput(event.target.value);
-  };
-
-  const handleHistoryRetentionBlur = () => {
-    commitHistoryRetentionInput();
   };
 
   const allowMultiDevice = useAppStore(getAllowsMultiDeviceMode);
@@ -447,9 +494,9 @@ export const MoreSettingsDialog = () => {
               <TextField
                 size="small"
                 type="number"
-                value={historyRetentionInput}
-                onChange={handleHistoryRetentionChange}
-                onBlur={handleHistoryRetentionBlur}
+                value={historyRetentionInput.input}
+                onChange={historyRetentionInput.onChange}
+                onBlur={historyRetentionInput.onBlur}
                 sx={{ width: 104 }}
                 inputProps={{
                   min: MIN_HISTORY_RETENTION_LIMIT,
@@ -473,9 +520,9 @@ export const MoreSettingsDialog = () => {
                 <TextField
                   size="small"
                   type="number"
-                  value={dictationLimitInput}
-                  onChange={handleDictationLimitChange}
-                  onBlur={handleDictationLimitBlur}
+                  value={dictationLimitInput.input}
+                  onChange={dictationLimitInput.onChange}
+                  onBlur={dictationLimitInput.onBlur}
                   sx={{ width: 104 }}
                   inputProps={{
                     min: 0,
@@ -487,6 +534,77 @@ export const MoreSettingsDialog = () => {
               }
             />
           )}
+
+          <SettingSection
+            title={<FormattedMessage defaultMessage="Concurrent requests" />}
+            description={
+              <FormattedMessage defaultMessage="How many parts of a long recording are sent at once. Lower this if transcription fails while your account is busy." />
+            }
+            action={
+              <TextField
+                size="small"
+                type="number"
+                value={transcriptionConcurrencyInput.input}
+                onChange={transcriptionConcurrencyInput.onChange}
+                onBlur={transcriptionConcurrencyInput.onBlur}
+                sx={{ width: 104 }}
+                inputProps={{
+                  min: MIN_TRANSCRIPTION_CONCURRENCY,
+                  max: MAX_TRANSCRIPTION_CONCURRENCY,
+                  step: 1,
+                  inputMode: "numeric",
+                }}
+              />
+            }
+          />
+
+          <SettingSection
+            title={
+              <FormattedMessage defaultMessage="Max segment length (seconds)" />
+            }
+            description={
+              <FormattedMessage defaultMessage="Recordings longer than this are split into shorter parts before transcription." />
+            }
+            action={
+              <TextField
+                size="small"
+                type="number"
+                value={transcriptionMaxSegmentSecondsInput.input}
+                onChange={transcriptionMaxSegmentSecondsInput.onChange}
+                onBlur={transcriptionMaxSegmentSecondsInput.onBlur}
+                sx={{ width: 104 }}
+                inputProps={{
+                  min: MIN_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+                  max: MAX_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+                  step: 1,
+                  inputMode: "numeric",
+                }}
+              />
+            }
+          />
+
+          <SettingSection
+            title={<FormattedMessage defaultMessage="Retry attempts" />}
+            description={
+              <FormattedMessage defaultMessage="How many times each part of a recording is tried before giving up." />
+            }
+            action={
+              <TextField
+                size="small"
+                type="number"
+                value={transcriptionMaxAttemptsInput.input}
+                onChange={transcriptionMaxAttemptsInput.onChange}
+                onBlur={transcriptionMaxAttemptsInput.onBlur}
+                sx={{ width: 104 }}
+                inputProps={{
+                  min: MIN_TRANSCRIPTION_MAX_ATTEMPTS,
+                  max: MAX_TRANSCRIPTION_MAX_ATTEMPTS,
+                  step: 1,
+                  inputMode: "numeric",
+                }}
+              />
+            }
+          />
 
           {stylingMode === "manual" && (
             <SettingSection
