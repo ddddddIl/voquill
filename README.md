@@ -39,38 +39,47 @@ Voquill is an open-source, cross-platform AI voice typing app that lets you dict
 - AI text cleanup: remove filler words and false starts automatically.
 - Personal dictionary: create glossary terms and replacement rules so recurring names and phrases stay accurate.
 - Full localization & history controls: 10 desktop UI languages (including a TypeScript-driven system tray menu) and configurable history retention limits with automatic cleanup.
+- Pure mode: local-only operation that materializes a local user, hides cloud/account/paywall UI, and blocks cloud sync, telemetry, remote I/O, and background network side effects.
 - Batteries included: Tauri auto-updates, enterprise services, and shared utilities and types.
 - Privacy first: You have full control over your data. Run Voquill against any backend you wish, even offline.
 
 ## Fork Changes (vs. Upstream)
 
-This repository (`ddddddIl/voquill`) is maintained as a fork of [`voquill/voquill`](https://github.com/voquill/voquill). Compared with `upstream/main` (`99` commits ahead, `0` behind, `142` files changed), the main additions and fixes are:
+This repository (`ddddddIl/voquill`) is maintained as a fork of [`voquill/voquill`](https://github.com/voquill/voquill). Compared with `upstream/main`, the main additions and fixes are:
+
+### Pure Mode (Local-Only Operation)
+
+- Added a pure mode setting and state that hide cloud model options, account/community entries, paywalls, and remote sender/receiver controls.
+- Enforced local-only boundaries across repos, pipelines, agents, and side effects: disables cloud modes, note cloud sync, remote output/receiver, telemetry, and transcription flagging/audio uploads, and defers Firebase Auth initialization on startup.
+- Materializes a local user row when missing while preserving onboarding state, name, word count, and streak; clears residual `draft.auth` state and guards enterprise/onboarding routes.
 
 ### OpenRouter Audio Transcription & Privacy Routing
 
-- Unified OpenRouter transcription handling across `packages/voice-ai` and `apps/desktop`, forwarding `provider` routing and zero data retention (`zdr`) settings.
+- Unified OpenRouter transcription handling across `packages/voice-ai` and `apps/desktop`, forwarding `provider` routing and zero data retention (`zdr`) settings, including for OpenAI-compatible endpoints pointing at OpenRouter.
+- Rejected plaintext `http` URLs for OpenRouter endpoints and propagated `AbortSignal` through transcription requests so cancellations abort in-flight calls.
+- Restored OpenAI SDK default retry behavior for streaming/direct clients while passing `maxRetries: 0` on outer-retried paths to avoid double retries, and filtered whitespace-only values in `api_key_update`.
 - Added and refined `OpenRouterModelPicker` and `OpenRouterProviderRouting` components (including reactive favorite toggling, ZDR toggle, and checkbox-based data collection setting).
-- Fixed API key updates so nullable fields can be cleared, hardened retry/error handling, and eliminated configuration queue, key-switching, and settings-save races.
-- Added `packages/voice-ai/vitest.config.ts`, expanded OpenRouter and repo unit tests, and updated `.github/workflows/test-desktop-unit.yml`.
+- Added `packages/voice-ai/vitest.config.ts`, expanded OpenRouter/OpenAI and repo unit tests, and updated `.github/workflows/test-desktop-unit.yml`.
 
 ### Multi-Mode Text Insertion & Safe Clipboard Transactions
 
-- Added shared output policy types (`packages/types/src/output-policy.types.ts`) and database migration `074_output_insertion_modes.sql` for global and per-app insertion and newline modes.
-- Added a cross-platform safe clipboard transaction module (`apps/desktop/src-tauri/src/platform/clipboard/{mod,windows,macos,linux}.rs`) with snapshot restoration, privacy/history exclusion markers, and safer paste execution without implicit paste fallback.
-- Added five newline modes for simulated typing, cancellation listener support, platform-capability checks for direct input (`input-capabilities.utils.ts`), and normalization for legacy insertion modes.
+- Added shared output policy types (`packages/types/src/output-policy.types.ts`) and database migration `074_output_insertion_modes.sql` (schema-only column additions, with legacy `paste`/newline/clipboard values mapped in the read layer) for global and per-app insertion and newline modes.
+- Added and hardened a cross-platform safe clipboard transaction module (`apps/desktop/src-tauri/src/platform/clipboard/{mod,windows,macos,linux}.rs`) with snapshot restoration, privacy/history exclusion markers (preserving raw marker bytes on Windows), empty-vs-unsupported format distinction on Linux, unsupported-format refusal on Windows, and transaction locking across keystroke wait and restore on macOS/Linux.
+- Added five newline modes for simulated typing, cancellation listener support, platform-capability checks for direct input (`input-capabilities.utils.ts`), deterministic hash-based app target IDs, and toast feedback for insertion failures without interrupting the live dictation paste queue.
 - Updated `AppKeybindingsDialog` and output routing/policy handling to expose and validate insertion settings cleanly.
 
 ### Internationalization & System Tray
 
 - Moved system tray menu labels to TypeScript-driven `react-intl` localization (`system/tray.rs` and updated bindings), switched meeting timer updates to 1Hz formatted-duration subscriptions, and fixed tray language binding and update interruption issues.
-- Completed `react-intl` wiring across settings dialogs, global components, and remaining action toasts, and standardized app-registration source wording (from `register`/`unregistered`/`app target` to clearer `add`/`added`/`this app` phrasing).
-- Extracted and synced all 10 desktop locale files (`de`, `en`, `es`, `fr`, `it`, `ko`, `pt`, `pt-BR`, `zh-CN`, `zh-TW`) at `1,124` keys each.
+- Completed `react-intl` wiring across settings dialogs, global components, and remaining action toasts, converted provider placeholder messages to `defineMessages`, and standardized app-registration source wording.
+- Updated `formatjs-id` to append an 8-character SHA-256 short hash when truncating long keys to avoid collisions, and synced all 10 desktop locale files (`de`, `en`, `es`, `fr`, `it`, `ko`, `pt`, `pt-BR`, `zh-CN`, `zh-TW`) at `1,142` keys each.
 
 ### History Retention Limit & Unified Cleanup
 
 - Added the history retention limit preference and database migration `075_history_retention_limit.sql`, exposed in `MoreSettingsDialog`.
-- Replaced legacy dual-track audio pruning with unified transcription cleanup (`history-retention.utils.ts` and Rust backend commands), triggered immediately when the retention limit is saved.
-- Regenerated `@voquill/desktop-native-apis` bindings and updated Chinese (`zh-CN`, `zh-TW`) localization entries.
+- Replaced legacy dual-track audio pruning with unified transcription cleanup (`history-retention.utils.ts` and Rust backend commands), skipping automatic cleanup when preferences are not yet loaded or fail to read, enforcing a minimum limit of `1`, and aligning ordering (`timestamp DESC, rowid DESC`) with list queries.
+- Hardened audio path validation against `..` traversal (with canonicalization when files exist) and updated deletions to read audio paths within the same transaction, delete the database row first, and then best-effort remove the audio file.
+- Regenerated `@voquill/desktop-native-apis` bindings and updated localization entries across all 10 languages.
 
 See [apps/desktop/README.md](apps/desktop/README.md) for updated desktop development commands, structure, and localization notes.
 

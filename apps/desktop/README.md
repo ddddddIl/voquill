@@ -83,10 +83,11 @@ src-tauri/
 
 Compared with `upstream/main`, this desktop app includes:
 
-- **OpenRouter audio transcription**: model picker, provider routing, zero data retention (`zdr`) privacy setting, and nullable API key field updates.
-- **Multi-mode text insertion & safe clipboard**: per-app and global output policies (`074_output_insertion_modes.sql`), cross-platform clipboard transactions with snapshot restoration and privacy exclusion markers, and five newline modes for simulated typing.
-- **History retention limit**: configurable limit in More Settings (`075_history_retention_limit.sql`) backed by unified transcription history cleanup.
-- **Full desktop localization**: TypeScript-driven system tray labels and complete `react-intl` coverage across all 10 locales.
+- **Pure mode**: local-only mode that materializes a local user, hides cloud/account/paywall UI, blocks cloud sync/remote I/O/telemetry/reporting, guards enterprise/onboarding routes, and defers Firebase Auth initialization.
+- **OpenRouter audio transcription**: model picker, provider routing, zero data retention (`zdr`) privacy setting, OpenAI-compatible routing/cancellation support, HTTPS enforcement for OpenRouter endpoints, single-layer retry handling, and whitespace-safe API key updates.
+- **Multi-mode text insertion & safe clipboard**: per-app and global output policies (`074_output_insertion_modes.sql` with read-layer legacy compatibility), cross-platform clipboard transactions with snapshot restoration, raw exclusion marker preservation, and transaction locking, five newline modes for simulated typing, deterministic app target IDs, and non-blocking insertion-failure toasts.
+- **History retention limit**: configurable limit in More Settings (`075_history_retention_limit.sql`) backed by unified transcription history cleanup, safe skipping when preferences are unknown, path-traversal validation, and transactional delete ordering.
+- **Full desktop localization**: TypeScript-driven system tray labels, collision-free short-hash truncation in `formatjs-id`, and complete `react-intl` coverage across all 10 locales (`1,142` keys each).
 
 ## Internationalization
 
