@@ -121,178 +121,22 @@ describe("RecoverableTranscriptionSession", () => {
     expect(result.warnings[0]).toContain("boom");
   });
 
-  it("retries after a failed recovery attempt", async () => {
-    const inner = makeInner(async () => failedResult("dropped"));
-    const transcribe = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce(transcribeResult("second try"));
-    const session = new RecoverableTranscriptionSession(inner, {
-      transcribe,
-      retryDelayMs: 1_000,
-    });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(1_000);
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    expect(result.rawTranscript).toBe("second try");
-    expect(result.recovered).toBe(true);
-    expect(result.warnings).toContain(
-      "Transcription attempt 1 failed: offline",
-    );
-  });
-
-  it("retries consecutive 429 responses up to the default attempts", async () => {
-    const transcribe = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new Error("OpenRouter transcription failed (429): rate limited"),
-      )
-      .mockRejectedValueOnce(
-        new Error("OpenRouter transcription failed (429): rate limited"),
-      )
-      .mockResolvedValueOnce(transcribeResult("third try"));
-    const session = new RecoverableTranscriptionSession(null, { transcribe });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(3_000);
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(3);
-    expect(result.rawTranscript).toBe("third try");
-    expect(result.failureReason).toBeUndefined();
-  });
-
-  it("honors retryAfterMs from the error object", async () => {
-    const error = Object.assign(
-      new Error("OpenRouter transcription failed (429): rate limited"),
-      { retryAfterMs: 4_000 },
-    );
-    const transcribe = vi
-      .fn()
-      .mockRejectedValueOnce(error)
-      .mockResolvedValueOnce(transcribeResult("retried"));
-    const session = new RecoverableTranscriptionSession(null, {
-      transcribe,
-      retryDelayMs: 1_000,
-    });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(3_999);
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    expect(result.rawTranscript).toBe("retried");
-  });
-
-  it("parses retry_after_seconds from the error text", async () => {
-    const transcribe = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new Error(
-          'OpenRouter transcription failed (429): {"retry_after_seconds": 4}',
-        ),
-      )
-      .mockResolvedValueOnce(transcribeResult("retried"));
-    const session = new RecoverableTranscriptionSession(null, { transcribe });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(3_999);
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    expect(result.rawTranscript).toBe("retried");
-  });
-
-  it("parses Retry-After and caps the retry delay at 10 seconds", async () => {
-    const transcribe = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new Error(
-          "OpenRouter transcription failed (429): Retry-After: 60 seconds",
-        ),
-      )
-      .mockResolvedValueOnce(transcribeResult("retried"));
-    const session = new RecoverableTranscriptionSession(null, { transcribe });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    expect(result.rawTranscript).toBe("retried");
-  });
-
-  it.each([
-    "400 Bad Request",
-    "401 Unauthorized: invalid API key",
-    "403 Forbidden",
-  ])("does not retry a non-retryable client error: %s", async (message) => {
-    const transcribe = vi.fn(async () => {
-      throw new Error(message);
-    });
-    const session = new RecoverableTranscriptionSession(null, { transcribe });
-
-    const result = await session.finalize(AUDIO);
-
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    expect(result.rawTranscript).toBeNull();
-    expect(result.failureReason).toBe(message);
-    expect(result.warnings).toEqual([
-      `Transcription attempt 1 failed: ${message}`,
-    ]);
-  });
-
-  it("does not retry an error object marked with a 401 status", async () => {
-    const transcribe = vi.fn(async () => {
-      throw Object.assign(new Error("Unauthorized"), { status: 401 });
-    });
-    const session = new RecoverableTranscriptionSession(null, { transcribe });
-
-    const result = await session.finalize(AUDIO);
-
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    expect(result.failureReason).toBe("Unauthorized");
-  });
-
-  it("reports a failure with the audio kept when every attempt fails", async () => {
+  it("does not retry the full recording after a failed recovery attempt", async () => {
     const inner = makeInner(async () => failedResult("dropped"));
     const transcribe = vi.fn(async () => {
       throw new Error("offline");
     });
-    const session = new RecoverableTranscriptionSession(inner, {
-      transcribe,
-      maxAttempts: 2,
-      retryDelayMs: 1_000,
-    });
+    const session = new RecoverableTranscriptionSession(inner, { transcribe });
 
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(1_000);
-    const result = await pending;
+    const result = await session.finalize(AUDIO);
 
-    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(result.rawTranscript).toBeNull();
     expect(result.recovered).toBeUndefined();
     expect(result.failureReason).toBe("offline");
     expect(result.warnings).toEqual([
       "Transcript incomplete (dropped); re-transcribed the recorded audio",
       "Transcription attempt 1 failed: offline",
-      "Transcription attempt 2 failed: offline",
     ]);
   });
 
@@ -300,11 +144,7 @@ describe("RecoverableTranscriptionSession", () => {
     const transcribe = vi.fn(async () => {
       throw new TranscriptionUnsupportedError("ollama");
     });
-    const session = new RecoverableTranscriptionSession(null, {
-      transcribe,
-      maxAttempts: 3,
-      retryDelayMs: 1_000,
-    });
+    const session = new RecoverableTranscriptionSession(null, { transcribe });
 
     const result = await session.finalize(AUDIO);
 
@@ -318,26 +158,21 @@ describe("RecoverableTranscriptionSession", () => {
 
   it("bounds each recovery attempt with a timeout scaled to the audio length", async () => {
     const inner = makeInner(async () => failedResult("dropped"));
-    const transcribe = vi
-      .fn()
-      .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValueOnce(transcribeResult("after timeout"));
+    const transcribe = vi.fn(() => new Promise<never>(() => {}));
     const getAttemptTimeoutMs = vi.fn(() => 5_000);
     const session = new RecoverableTranscriptionSession(inner, {
       transcribe,
-      retryDelayMs: 1_000,
       getAttemptTimeoutMs,
     });
 
     const pending = session.finalize(AUDIO);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1_000);
     const result = await pending;
 
     expect(getAttemptTimeoutMs).toHaveBeenCalledWith(1_000);
-    expect(transcribe).toHaveBeenCalledTimes(2);
-    expect(result.rawTranscript).toBe("after timeout");
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(result.rawTranscript).toBeNull();
+    expect(result.failureReason).toBe("Timed out after 5s");
     expect(result.warnings).toContain(
       "Transcription attempt 1 failed: Timed out after 5s",
     );
@@ -396,7 +231,6 @@ describe("RecoverableTranscriptionSession", () => {
     });
     const session = new RecoverableTranscriptionSession(inner, {
       transcribe,
-      maxAttempts: 1,
       getAttemptTimeoutMs: () => 5_000,
     });
 
@@ -404,6 +238,7 @@ describe("RecoverableTranscriptionSession", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     const result = await pending;
 
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(signals[0].aborted).toBe(true);
     expect(result.failureReason).toBe("Timed out after 5s");
   });
@@ -430,25 +265,6 @@ describe("RecoverableTranscriptionSession", () => {
     });
   });
 
-  it("does not retry after cleanup during the retry delay", async () => {
-    const inner = makeInner(async () => failedResult("dropped"));
-    const transcribe = vi.fn(async () => {
-      throw new Error("offline");
-    });
-    const session = new RecoverableTranscriptionSession(inner, {
-      transcribe,
-      retryDelayMs: 1_000,
-    });
-
-    const pending = session.finalize(AUDIO);
-    await vi.advanceTimersByTimeAsync(0);
-    session.cleanup();
-    const result = await pending;
-
-    expect(transcribe).toHaveBeenCalledTimes(1);
-    expect(result.failureReason).toBe("Cancelled");
-  });
-
   describe("without a streaming session (batch modes)", () => {
     it("transcribes the recording directly without marking it recovered", async () => {
       const transcribe = vi.fn(async () => transcribeResult("batch text"));
@@ -466,24 +282,21 @@ describe("RecoverableTranscriptionSession", () => {
       expect(result.recovered).toBeUndefined();
     });
 
-    it("makes up to three transcription attempts by default before reporting failure", async () => {
+    it("transcribes only once when batch transcription fails", async () => {
       const transcribe = vi.fn(async () => {
         throw new Error("502 Bad Gateway");
       });
-      const session = new RecoverableTranscriptionSession(null, {
-        transcribe,
-        retryDelayMs: 1_000,
-      });
+      const session = new RecoverableTranscriptionSession(null, { transcribe });
 
-      const pending = session.finalize(AUDIO);
-      await vi.advanceTimersByTimeAsync(10_000);
-      const result = await pending;
+      const result = await session.finalize(AUDIO);
 
-      expect(transcribe).toHaveBeenCalledTimes(3);
+      expect(transcribe).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         rawTranscript: null,
         failureReason: "502 Bad Gateway",
+        warnings: ["Transcription attempt 1 failed: 502 Bad Gateway"],
       });
+      expect(result.recovered).toBeUndefined();
     });
   });
 
