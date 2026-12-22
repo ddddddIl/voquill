@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "Unable to deselect style. User not found.",
   "unable_to_download_model_model_error": "Unable to download \"{model}\" model: {error}",
   "unable_to_fetch_models_from_groq": "Unable to fetch models from Groq.",
+  "unable_to_insert_transcription": "Unable to insert transcription.",
   "unable_to_load_local_devices_error": "Unable to load local devices: {error}",
   "unable_to_load_local_model_status_error": "Unable to load local model status: {error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "Unable to mark microphone as migrated. User not found.",

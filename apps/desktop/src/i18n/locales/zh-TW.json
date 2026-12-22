@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "無法取消選取樣式：找不到使用者。",
   "unable_to_download_model_model_error": "無法下載「{model}」模型：{error}",
   "unable_to_fetch_models_from_groq": "無法從 Groq 獲取模型。",
+  "unable_to_insert_transcription": "無法插入轉錄內容。",
   "unable_to_load_local_devices_error": "無法載入本機裝置：{error}",
   "unable_to_load_local_model_status_error": "無法載入本機模型狀態：{error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "無法標記麥克風移轉狀態：找不到使用者。",

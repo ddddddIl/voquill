@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "Impossible de désélectionner le style. Utilisateur introuvable.",
   "unable_to_download_model_model_error": "Impossible de télécharger le modèle « {model} » : {error}",
   "unable_to_fetch_models_from_groq": "Impossible de récupérer les modèles depuis Groq.",
+  "unable_to_insert_transcription": "Impossible d'insérer la transcription.",
   "unable_to_load_local_devices_error": "Impossible de charger les appareils locaux : {error}",
   "unable_to_load_local_model_status_error": "Impossible de charger l'état du modèle local : {error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "Impossible de marquer le microphone comme migré. Utilisateur introuvable.",

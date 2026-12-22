@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "Não foi possível desmarcar o estilo. Utilizador não encontrado.",
   "unable_to_download_model_model_error": "Não foi possível transferir o modelo \"{model}\": {error}",
   "unable_to_fetch_models_from_groq": "Não foi possível obter os modelos da Groq.",
+  "unable_to_insert_transcription": "Não foi possível inserir a transcrição.",
   "unable_to_load_local_devices_error": "Não foi possível carregar os dispositivos locais: {error}",
   "unable_to_load_local_model_status_error": "Não foi possível carregar o estado do modelo local: {error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "Não foi possível marcar o microfone como migrado. Utilizador não encontrado.",
