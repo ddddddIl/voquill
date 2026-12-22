@@ -85,6 +85,7 @@ export type GeminiTranscriptionArgs = {
   mimeType?: string;
   prompt?: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type GeminiTranscribeAudioOutput = {
@@ -99,48 +100,45 @@ export const geminiTranscribeAudio = async ({
   mimeType = "audio/wav",
   prompt,
   language,
+  signal,
 }: GeminiTranscriptionArgs): Promise<GeminiTranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const client = createClient(apiKey);
+  const client = createClient(apiKey);
 
-      const bytes = new Uint8Array(blob);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]!);
-      }
-      const base64Audio = btoa(binary);
+  const bytes = new Uint8Array(blob);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  const base64Audio = btoa(binary);
 
-      let transcriptionPrompt = "Transcribe this audio accurately.";
-      if (language && language !== "auto") {
-        transcriptionPrompt += ` The audio is in ${language}.`;
-      }
-      if (prompt) {
-        transcriptionPrompt += ` Context: ${prompt}`;
-      }
+  let transcriptionPrompt = "Transcribe this audio accurately.";
+  if (language && language !== "auto") {
+    transcriptionPrompt += ` The audio is in ${language}.`;
+  }
+  if (prompt) {
+    transcriptionPrompt += ` Context: ${prompt}`;
+  }
 
-      const response = await client.models.generateContent({
-        model,
-        contents: [
-          {
-            inlineData: {
-              mimeType,
-              data: base64Audio,
-            },
-          },
-          { text: transcriptionPrompt },
-        ],
-      });
-
-      const text = response.text ?? "";
-      if (!text) {
-        throw new Error("Transcription failed - empty response");
-      }
-
-      return { text, wordsUsed: countWords(text) };
-    },
+  const response = await client.models.generateContent({
+    model,
+    contents: [
+      {
+        inlineData: {
+          mimeType,
+          data: base64Audio,
+        },
+      },
+      { text: transcriptionPrompt },
+    ],
+    config: { abortSignal: signal },
   });
+
+  const text = response.text ?? "";
+  if (!text) {
+    throw new Error("Transcription failed - empty response");
+  }
+
+  return { text, wordsUsed: countWords(text) };
 };
 
 export type GeminiGenerateTextArgs = {

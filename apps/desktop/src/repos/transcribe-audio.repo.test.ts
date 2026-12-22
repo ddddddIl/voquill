@@ -25,6 +25,7 @@ import {
   BaseTranscribeAudioRepo,
   DeepgramTranscribeAudioRepo,
   NewServerTranscribeAudioRepo,
+  SpeachesTranscribeAudioRepo,
   TranscriptionUnsupportedError,
   TranscribeAudioOutput,
   TranscribeSegmentInput,
@@ -664,6 +665,95 @@ describe("BaseTranscribeAudioRepo", () => {
 
       expect(attempts).toBe(2);
     });
+
+    it("does not call the provider when the signal is already aborted", async () => {
+      configureTranscription({ maxAttempts: 3 });
+      const controller = new AbortController();
+      controller.abort();
+      const repo = new HandlerTranscribeAudioRepo(() => ({
+        text: "unused",
+        metadata: mockMetadata,
+      }));
+
+      await expect(
+        repo.transcribeAudio({
+          samples: createSamples(5, 16000),
+          sampleRate: 16000,
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow("Cancelled");
+      expect(repo.calls).toHaveLength(0);
+    });
+  });
+});
+
+describe("provider requests use the segment retry budget", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends exactly maxAttempts Deepgram requests and forwards the signal", async () => {
+    vi.useFakeTimers();
+    configureTranscription({
+      segmentSeconds: 60,
+      concurrency: 1,
+      maxAttempts: 2,
+    });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("boom", { status: 500 }));
+    const controller = new AbortController();
+    const repo = new DeepgramTranscribeAudioRepo("dg-key", null);
+
+    const pending = repo.transcribeAudio({
+      samples: createSamples(1, 16000),
+      sampleRate: 16000,
+      signal: controller.signal,
+    });
+    const assertion = expect(pending).rejects.toThrow(
+      "Deepgram transcription request failed with status 500",
+    );
+
+    await vi.runAllTimersAsync();
+    await assertion;
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      expect(call[1]?.signal).toBe(controller.signal);
+    }
+  });
+
+  it("sends exactly maxAttempts Speaches requests and forwards the signal", async () => {
+    vi.useFakeTimers();
+    configureTranscription({
+      segmentSeconds: 60,
+      concurrency: 1,
+      maxAttempts: 2,
+    });
+    tauriFetch.mockReset();
+    tauriFetch.mockResolvedValue(new Response("boom", { status: 500 }));
+    const controller = new AbortController();
+    const repo = new SpeachesTranscribeAudioRepo(
+      "http://localhost:8000",
+      "whisper",
+    );
+
+    const pending = repo.transcribeAudio({
+      samples: createSamples(1, 16000),
+      sampleRate: 16000,
+      signal: controller.signal,
+    });
+    const assertion = expect(pending).rejects.toThrow(
+      "Speaches transcription failed: 500",
+    );
+
+    await vi.runAllTimersAsync();
+    await assertion;
+
+    expect(tauriFetch).toHaveBeenCalledTimes(2);
+    for (const call of tauriFetch.mock.calls) {
+      expect(call[1]?.signal).toBe(controller.signal);
+    }
   });
 });
 

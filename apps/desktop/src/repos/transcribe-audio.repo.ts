@@ -116,6 +116,10 @@ export abstract class BaseTranscribeAudioRepo extends BaseRepo {
     maxAttempts: number,
   ): Promise<TranscribeAudioOutput> {
     for (let attempt = 1; ; attempt += 1) {
+      if (input.signal?.aborted) {
+        throw createAbortError();
+      }
+
       try {
         return await abortable(this.transcribeSegment(input), input.signal);
       } catch (error) {
@@ -332,6 +336,7 @@ export class GroqTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       ext: "wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -367,6 +372,7 @@ export class OpenAITranscribeAudioRepo extends BaseTranscribeAudioRepo {
       ext: "wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -442,6 +448,7 @@ export class AldeaTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       blob: wavBuffer,
       ext: "wav",
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -473,6 +480,7 @@ export class ElevenLabsTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       blob: wavBuffer,
       ext: "wav",
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -606,6 +614,7 @@ export class DeepgramTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       blob: wavBuffer,
       ext: "wav",
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -640,6 +649,7 @@ export class XaiTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       blob: wavBuffer,
       ext: "wav",
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -708,6 +718,7 @@ export class GeminiTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       mimeType: "audio/wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      signal: input.signal,
     });
 
     return {
@@ -743,6 +754,7 @@ export class SpeachesTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       ext: "wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      signal: input.signal,
     });
 
     return {

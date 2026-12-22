@@ -52,11 +52,15 @@ const contentToString = (
     .trim();
 };
 
-const createClient = (apiKey: string) => {
+const createClient = (apiKey: string, maxRetries?: number) => {
   // `dangerouslyAllowBrowser` is needed because this runs on a desktop tauri app.
   // The Tauri app doesn't run in a web browser and encyrpts API keys locally, so this
   // is safe.
-  return new Groq({ apiKey: apiKey.trim(), dangerouslyAllowBrowser: true });
+  return new Groq({
+    apiKey: apiKey.trim(),
+    dangerouslyAllowBrowser: true,
+    maxRetries,
+  });
 };
 
 export type GroqTranscriptionArgs = {
@@ -66,6 +70,7 @@ export type GroqTranscriptionArgs = {
   ext: string;
   prompt?: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type GroqTranscribeAudioOutput = {
@@ -80,27 +85,26 @@ export const groqTranscribeAudio = async ({
   ext,
   prompt,
   language,
+  signal,
 }: GroqTranscriptionArgs): Promise<GroqTranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const client = createClient(apiKey);
+  const client = createClient(apiKey, 0);
+  const file = await toFile(blob, `audio.${ext}`);
 
-      const file = await toFile(blob, `audio.${ext}`);
-      const response = await client.audio.transcriptions.create({
-        file,
-        model,
-        prompt,
-        language: language && language !== "auto" ? language : undefined,
-      });
-
-      if (!response.text) {
-        throw new Error("Transcription failed");
-      }
-
-      return { text: response.text, wordsUsed: countWords(response.text) };
+  const response = await client.audio.transcriptions.create(
+    {
+      file,
+      model,
+      prompt,
+      language: language && language !== "auto" ? language : undefined,
     },
-  });
+    { signal },
+  );
+
+  if (!response.text) {
+    throw new Error("Transcription failed");
+  }
+
+  return { text: response.text, wordsUsed: countWords(response.text) };
 };
 
 export type GroqGenerateTextArgs = {

@@ -1,4 +1,4 @@
-import { retry, countWords } from "@voquill/utilities";
+import { countWords } from "@voquill/utilities";
 
 export type ElevenLabsTestIntegrationArgs = {
   apiKey: string;
@@ -27,6 +27,7 @@ export type ElevenLabsTranscriptionArgs = {
   blob: ArrayBuffer | Buffer;
   ext: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type ElevenLabsTranscribeAudioOutput = {
@@ -39,50 +40,42 @@ export const elevenlabsTranscribeAudio = async ({
   blob,
   ext,
   language,
+  signal,
 }: ElevenLabsTranscriptionArgs): Promise<ElevenLabsTranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const formData = new FormData();
-      const bodyData =
-        blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
-      const audioBlob = new Blob([bodyData], { type: `audio/${ext}` });
-      formData.append("file", audioBlob, `audio.${ext}`);
-      formData.append("model_id", "scribe_v1");
-      if (language && language !== "auto") {
-        formData.append("language_code", language);
-      }
+  const formData = new FormData();
+  const bodyData =
+    blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
+  const audioBlob = new Blob([bodyData], { type: `audio/${ext}` });
+  formData.append("file", audioBlob, `audio.${ext}`);
+  formData.append("model_id", "scribe_v1");
+  if (language && language !== "auto") {
+    formData.append("language_code", language);
+  }
 
-      const response = await fetch(
-        "https://api.elevenlabs.io/v1/speech-to-text",
-        {
-          method: "POST",
-          headers: {
-            "xi-api-key": apiKey.trim(),
-          },
-          body: formData,
-        },
-      );
-
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => "Unknown error");
-        throw new Error(
-          `ElevenLabs API request failed with status ${response.status}: ${errorText}`,
-        );
-      }
-
-      const data = (await response.json()) as { text?: string };
-      const transcript = data?.text;
-
-      if (!transcript) {
-        throw new Error(
-          "Transcription failed: No text in ElevenLabs API response",
-        );
-      }
-
-      return { text: transcript, wordsUsed: countWords(transcript) };
+  const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+    method: "POST",
+    headers: {
+      "xi-api-key": apiKey.trim(),
     },
+    body: formData,
+    signal,
   });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    throw new Error(
+      `ElevenLabs API request failed with status ${response.status}: ${errorText}`,
+    );
+  }
+
+  const data = (await response.json()) as { text?: string };
+  const transcript = data?.text;
+
+  if (!transcript) {
+    throw new Error("Transcription failed: No text in ElevenLabs API response");
+  }
+
+  return { text: transcript, wordsUsed: countWords(transcript) };
 };
 
 export const convertFloat32ToBase64PCM16 = (

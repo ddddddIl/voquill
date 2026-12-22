@@ -1,4 +1,4 @@
-import { countWords, retry } from "@voquill/utilities";
+import { countWords } from "@voquill/utilities";
 
 const XAI_BASE_URL = "https://api.x.ai/v1";
 
@@ -39,6 +39,7 @@ export type XaiTranscriptionArgs = {
   blob: ArrayBuffer | Buffer;
   ext: string;
   language?: string;
+  signal?: AbortSignal;
 };
 
 export type XaiTranscribeAudioOutput = {
@@ -52,46 +53,43 @@ export const xaiTranscribeAudio = async ({
   blob,
   ext,
   language,
+  signal,
 }: XaiTranscriptionArgs): Promise<XaiTranscribeAudioOutput> => {
-  return retry({
-    retries: 3,
-    fn: async () => {
-      const formData = new FormData();
-      const bodyData =
-        blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
-      const audioBlob = new Blob([bodyData], { type: `audio/${ext}` });
-      formData.append("file", audioBlob, `audio.${ext}`);
-      formData.append("model", model);
-      formData.append("format", "json");
-      if (language && language !== "auto") {
-        formData.append("language", language);
-      }
+  const formData = new FormData();
+  const bodyData =
+    blob instanceof ArrayBuffer ? blob : (blob.buffer as ArrayBuffer);
+  const audioBlob = new Blob([bodyData], { type: `audio/${ext}` });
+  formData.append("file", audioBlob, `audio.${ext}`);
+  formData.append("model", model);
+  formData.append("format", "json");
+  if (language && language !== "auto") {
+    formData.append("language", language);
+  }
 
-      const response = await fetch(`${XAI_BASE_URL}/stt`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
-        },
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => "Unknown error");
-        throw new Error(
-          `xAI STT request failed with status ${response.status}: ${errorText}`,
-        );
-      }
-
-      const data = (await response.json()) as { text?: string };
-      const transcript = data?.text;
-
-      if (!transcript) {
-        throw new Error("Transcription failed: No text in xAI STT response");
-      }
-
-      return { text: transcript, wordsUsed: countWords(transcript) };
+  const response = await fetch(`${XAI_BASE_URL}/stt`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
     },
+    body: formData,
+    signal,
   });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    throw new Error(
+      `xAI STT request failed with status ${response.status}: ${errorText}`,
+    );
+  }
+
+  const data = (await response.json()) as { text?: string };
+  const transcript = data?.text;
+
+  if (!transcript) {
+    throw new Error("Transcription failed: No text in xAI STT response");
+  }
+
+  return { text: transcript, wordsUsed: countWords(transcript) };
 };
 
 export type XaiSpeakArgs = {
