@@ -103,15 +103,11 @@ export async function transcribeAudio(opts: {
   const startTime = Date.now();
   const transcription = createTranscriptionApi(provider);
   try {
-    const result = await retry({
-      retries: 3,
-      fn: async () =>
-        transcription.transcribe({
-          audioBuffer: blob,
-          mimeType: input.audioMimeType,
-          prompt: input.prompt,
-          language: input.language,
-        }),
+    const result = await transcription.transcribe({
+      audioBuffer: blob,
+      mimeType: input.audioMimeType,
+      prompt: input.prompt,
+      language: input.language,
     });
 
     const wordCount = result.text.split(/\s+/).filter(Boolean).length;
