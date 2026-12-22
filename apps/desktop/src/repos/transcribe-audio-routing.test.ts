@@ -1,7 +1,7 @@
 import type { OpenRouterProviderRouting } from "@voquill/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INITIAL_APP_STATE } from "../state/app.state";
-import { setAppState } from "../store";
+import { getAppState, setAppState } from "../store";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import type { ApiTranscriptionPrefs } from "../utils/user.utils";
 import { getTranscribeAudioRepo } from ".";
@@ -16,6 +16,15 @@ import {
 const tauriFetch = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/plugin-http", () => ({ fetch: tauriFetch }));
+vi.mock("../utils/log.utils", () => ({
+  getLogger: () => ({
+    info: () => {},
+    warning: () => {},
+    error: () => {},
+    verbose: () => {},
+    stopwatch: async <T>(_label: string, fn: () => Promise<T>) => fn(),
+  }),
+}));
 
 const apiPrefs = (
   provider: ApiTranscriptionPrefs["provider"],
@@ -51,6 +60,71 @@ const transcribeOnce = (repo: BaseTranscribeAudioRepo) =>
 const getRequestBody = (callIndex = 0): Record<string, unknown> => {
   const [, init] = tauriFetch.mock.calls[callIndex] ?? [];
   return JSON.parse(String((init as RequestInit | undefined)?.body));
+};
+
+const createLongSamples = (durationSec: number, sampleRate = 16_000) =>
+  new Float32Array(durationSec * sampleRate);
+
+const configureLocalTranscription = (settings: {
+  concurrency?: number;
+  maxSegmentSeconds?: number;
+  maxAttempts?: number;
+}) => {
+  const state = structuredClone(getAppState());
+  if (settings.concurrency !== undefined) {
+    state.local.transcriptionConcurrency = settings.concurrency;
+  }
+  if (settings.maxSegmentSeconds !== undefined) {
+    state.local.transcriptionMaxSegmentSeconds = settings.maxSegmentSeconds;
+  }
+  if (settings.maxAttempts !== undefined) {
+    state.local.transcriptionMaxAttempts = settings.maxAttempts;
+  }
+  setAppState(state, true);
+};
+
+const mockTrackingTranscriptionFetch = () => {
+  let requestCount = 0;
+  let inFlight = 0;
+  let peakConcurrency = 0;
+
+  tauriFetch.mockImplementation(async () => {
+    requestCount += 1;
+    inFlight += 1;
+    peakConcurrency = Math.max(peakConcurrency, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight -= 1;
+    return new Response(JSON.stringify({ text: "hello" }), { status: 200 });
+  });
+
+  return {
+    getRequestCount: () => requestCount,
+    getPeakConcurrency: () => peakConcurrency,
+  };
+};
+
+const getOpenRouterRepo = () => getTranscribeAudioRepo(openRouterPrefs()).repo;
+
+const getOpenRouterCompatibleRepo = () => {
+  const state = structuredClone(getAppState());
+  state.apiKeyById["compat-key"] = {
+    id: "compat-key",
+    name: "OpenRouter Compatible",
+    provider: "openai-compatible",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    keyFull: "or-key",
+    baseUrl: "https://openrouter.ai",
+  };
+  setAppState(state, true);
+
+  return getTranscribeAudioRepo({
+    mode: "api",
+    provider: "openai-compatible",
+    apiKeyId: "compat-key",
+    apiKeyValue: "or-key",
+    transcriptionModel: null,
+    warnings: [],
+  }).repo;
 };
 
 beforeEach(() => {
@@ -255,6 +329,7 @@ describe("getTranscribeAudioRepo", () => {
 
   it("rejects plaintext http OpenRouter urls for OpenAI Compatible", async () => {
     const state = structuredClone(INITIAL_APP_STATE);
+    state.local.transcriptionMaxAttempts = 1;
     state.apiKeyById["compat-key"] = {
       id: "compat-key",
       name: "OpenRouter Compatible",
@@ -313,4 +388,66 @@ describe("OpenRouterTranscribeAudioRepo", () => {
 
     expect(tauriFetch.mock.calls[0][1].signal).toBe(controller.signal);
   });
+});
+
+describe("long audio segmentation concurrency", () => {
+  const longSamples = createLongSamples(180);
+
+  const repoFactories = [
+    ["OpenRouterTranscribeAudioRepo", getOpenRouterRepo],
+    ["OpenAICompatibleTranscribeAudioRepo", getOpenRouterCompatibleRepo],
+  ] as const;
+
+  it.each(repoFactories)(
+    "splits 180s audio into 4 sequential requests with default settings for %s",
+    async (_name, getRepo) => {
+      const tracker = mockTrackingTranscriptionFetch();
+      const repo = getRepo();
+
+      const result = await repo.transcribeAudio({
+        samples: longSamples,
+        sampleRate: 16_000,
+      });
+
+      expect(result.text).toBe("hello");
+      expect(tracker.getRequestCount()).toBe(4);
+      expect(tracker.getPeakConcurrency()).toBe(1);
+    },
+  );
+
+  it.each(repoFactories)(
+    "sends a single request when the segment limit covers the audio for %s",
+    async (_name, getRepo) => {
+      configureLocalTranscription({ maxSegmentSeconds: 300 });
+      const tracker = mockTrackingTranscriptionFetch();
+      const repo = getRepo();
+
+      const result = await repo.transcribeAudio({
+        samples: longSamples,
+        sampleRate: 16_000,
+      });
+
+      expect(result.text).toBe("hello");
+      expect(tracker.getRequestCount()).toBe(1);
+      expect(tracker.getPeakConcurrency()).toBe(1);
+    },
+  );
+
+  it.each(repoFactories)(
+    "caps concurrency at 2 while still sending 4 requests for %s",
+    async (_name, getRepo) => {
+      configureLocalTranscription({ concurrency: 2 });
+      const tracker = mockTrackingTranscriptionFetch();
+      const repo = getRepo();
+
+      const result = await repo.transcribeAudio({
+        samples: longSamples,
+        sampleRate: 16_000,
+      });
+
+      expect(result.text).toBe("hello");
+      expect(tracker.getRequestCount()).toBe(4);
+      expect(tracker.getPeakConcurrency()).toBe(2);
+    },
+  );
 });
