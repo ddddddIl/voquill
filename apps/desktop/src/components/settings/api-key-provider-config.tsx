@@ -22,7 +22,11 @@ import {
   xaiTestIntegration,
 } from "@voquill/voice-ai";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-import { FormattedMessage, type MessageDescriptor } from "react-intl";
+import {
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+} from "react-intl";
 import { getIntl } from "../../i18n/intl";
 import type { SettingsApiKey } from "../../state/settings.state";
 import {
@@ -56,10 +60,26 @@ export type ProviderFormConfig = {
   ) => Promise<boolean>;
 };
 
+const messages = defineMessages({
+  apiKeyPlaceholder: { defaultMessage: "Paste your API key" },
+  optionalApiKeyPlaceholder: {
+    defaultMessage: "Leave empty if not required",
+  },
+  azureOpenAiApiKeyPlaceholder: {
+    defaultMessage: "Paste your Azure OpenAI API key",
+  },
+  azureRegionPlaceholder: {
+    defaultMessage: "e.g., eastus, westus, northeurope",
+  },
+  azureSubscriptionKeyPlaceholder: {
+    defaultMessage: "Paste your Azure subscription key",
+  },
+});
+
 const API_KEY_FIELD: ProviderFieldDescriptor = {
   key: "apiKey",
   label: <FormattedMessage defaultMessage="API key" />,
-  placeholder: { defaultMessage: "Paste your API key" },
+  placeholder: messages.apiKeyPlaceholder,
   type: "password",
   required: true,
 };
@@ -67,7 +87,7 @@ const API_KEY_FIELD: ProviderFieldDescriptor = {
 const OPTIONAL_API_KEY_FIELD: ProviderFieldDescriptor = {
   ...API_KEY_FIELD,
   label: <FormattedMessage defaultMessage="API key (optional)" />,
-  placeholder: { defaultMessage: "Leave empty if not required" },
+  placeholder: messages.optionalApiKeyPlaceholder,
   helperText: (
     <FormattedMessage defaultMessage="Only needed if your instance requires authentication" />
   ),
@@ -251,7 +271,7 @@ const AZURE_OPENAI_CONFIG: ProviderFormConfig = {
     },
     {
       ...API_KEY_FIELD,
-      placeholder: { defaultMessage: "Paste your Azure OpenAI API key" },
+      placeholder: messages.azureOpenAiApiKeyPlaceholder,
     },
   ],
   testIntegration: (apiKey) => {
@@ -276,7 +296,7 @@ const AZURE_STT_CONFIG: ProviderFormConfig = {
     {
       key: "azureRegion",
       label: <FormattedMessage defaultMessage="Azure Region" />,
-      placeholder: { defaultMessage: "e.g., eastus, westus, northeurope" },
+      placeholder: messages.azureRegionPlaceholder,
       helperText: (
         <FormattedMessage defaultMessage="Azure service region for Speech-to-Text" />
       ),
@@ -285,7 +305,7 @@ const AZURE_STT_CONFIG: ProviderFormConfig = {
     {
       ...API_KEY_FIELD,
       label: <FormattedMessage defaultMessage="Subscription Key" />,
-      placeholder: { defaultMessage: "Paste your Azure subscription key" },
+      placeholder: messages.azureSubscriptionKeyPlaceholder,
     },
   ],
   testIntegration: (apiKey) => {
