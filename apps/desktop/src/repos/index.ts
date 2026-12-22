@@ -8,7 +8,10 @@ import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import { getLogger } from "../utils/log.utils";
 import { OLLAMA_DEFAULT_URL } from "../utils/ollama.utils";
 import { getIsPureModeActive } from "../utils/pure-mode.utils";
-import { buildOpenAICompatibleUrl } from "../utils/openai-compatible.utils";
+import {
+  buildOpenAICompatibleUrl,
+  isOpenRouterBaseUrl,
+} from "../utils/openai-compatible.utils";
 import { normalizeOpenRouterProviderRouting } from "../utils/openrouter-routing.utils";
 import {
   GenerativePrefs,
@@ -321,6 +324,11 @@ const getGenTextRepoInternal = ({
       const providerApiKey = apiKeyRecord?.keyFull || undefined;
       const includeV1Path = apiKeyRecord?.includeV1Path;
       const fullUrl = buildOpenAICompatibleUrl(baseUrl, includeV1Path);
+      const providerRouting = isOpenRouterBaseUrl(fullUrl)
+        ? normalizeOpenRouterProviderRouting(
+            apiKeyRecord?.openRouterConfig?.providerRouting,
+          )
+        : undefined;
       getLogger().verbose(
         `Configuring OpenAI Compatible repo with baseUrl=${fullUrl} and model=${model}`,
       );
@@ -329,6 +337,7 @@ const getGenTextRepoInternal = ({
           fullUrl,
           model,
           providerApiKey,
+          providerRouting,
         );
       } else {
         prefs.warnings.push(
@@ -506,10 +515,16 @@ export const getTranscribeAudioRepo = (
       const providerApiKey = apiKeyRecord?.keyFull || undefined;
       const includeV1Path = apiKeyRecord?.includeV1Path;
       const fullUrl = buildOpenAICompatibleUrl(baseUrl, includeV1Path);
+      const providerRouting = isOpenRouterBaseUrl(fullUrl)
+        ? normalizeOpenRouterProviderRouting(
+            apiKeyRecord?.openRouterConfig?.providerRouting,
+          )
+        : undefined;
       repo = new OpenAICompatibleTranscribeAudioRepo(
         fullUrl,
         model,
         providerApiKey,
+        providerRouting,
       );
     } else if (prefs.provider === "speaches") {
       const state = getAppState();

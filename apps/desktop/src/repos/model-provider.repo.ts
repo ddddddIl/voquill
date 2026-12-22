@@ -20,6 +20,7 @@ import {
 } from "@voquill/voice-ai";
 import { fetch } from "@tauri-apps/plugin-http";
 import { getOllamaHeaders } from "../utils/ollama.utils";
+import { assertOpenRouterHttpsUrl } from "../utils/openai-compatible.utils";
 import { BaseRepo } from "./base.repo";
 
 type OpenAIListResponse = {
@@ -452,6 +453,7 @@ export class OpenAICompatibleModelProviderRepo extends BaseModelProviderRepo {
 
   private async fetchModels(options: FetchModelsOptions): Promise<string[]> {
     if (!options.baseUrl) return [];
+    assertOpenRouterHttpsUrl(options.baseUrl);
     const response = await fetch(new URL("/v1/models", options.baseUrl).href, {
       headers: getOllamaHeaders(options.apiKey),
     });

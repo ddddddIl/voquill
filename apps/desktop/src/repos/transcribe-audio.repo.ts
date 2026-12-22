@@ -465,6 +465,7 @@ export class OpenRouterTranscribeAudioRepo extends BaseTranscribeAudioRepo {
       prompt: input.prompt ?? undefined,
       language: input.language,
       providerRouting: this.providerRouting,
+      signal: input.signal,
       customFetch: tauriFetch,
     });
 
@@ -915,12 +916,19 @@ export class OpenAICompatibleTranscribeAudioRepo extends BaseTranscribeAudioRepo
   private baseUrl: string;
   private model: string;
   private apiKey?: string;
+  private providerRouting?: OpenRouterProviderRouting;
 
-  constructor(baseUrl: string, model: string, apiKey?: string) {
+  constructor(
+    baseUrl: string,
+    model: string,
+    apiKey?: string,
+    providerRouting?: OpenRouterProviderRouting,
+  ) {
     super();
     this.baseUrl = baseUrl;
     this.model = model;
     this.apiKey = apiKey;
+    this.providerRouting = providerRouting;
   }
 
   protected getSegmentDurationSec(): number {
@@ -948,6 +956,8 @@ export class OpenAICompatibleTranscribeAudioRepo extends BaseTranscribeAudioRepo
       ext: "wav",
       prompt: input.prompt ?? undefined,
       language: input.language,
+      providerRouting: this.providerRouting,
+      signal: input.signal,
     });
 
     return {

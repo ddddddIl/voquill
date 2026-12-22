@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertOpenRouterHttpsUrl,
   buildOpenAICompatibleUrl,
   isOpenRouterBaseUrl,
   normalizeOpenAICompatibleBaseUrl,
@@ -37,6 +38,42 @@ describe("isOpenRouterBaseUrl", () => {
     expect(isOpenRouterBaseUrl("")).toBe(false);
     expect(isOpenRouterBaseUrl(null)).toBe(false);
     expect(isOpenRouterBaseUrl(undefined)).toBe(false);
+  });
+});
+
+describe("assertOpenRouterHttpsUrl", () => {
+  it("accepts https OpenRouter and non-OpenRouter urls", () => {
+    expect(() =>
+      assertOpenRouterHttpsUrl("https://openrouter.ai"),
+    ).not.toThrow();
+    expect(() =>
+      assertOpenRouterHttpsUrl("https://api.openrouter.ai/api/v1"),
+    ).not.toThrow();
+    expect(() =>
+      assertOpenRouterHttpsUrl("http://127.0.0.1:8080"),
+    ).not.toThrow();
+    expect(() =>
+      assertOpenRouterHttpsUrl("https://evil-openrouter.ai"),
+    ).not.toThrow();
+  });
+
+  it("rejects non-https OpenRouter urls", () => {
+    for (const url of [
+      "http://openrouter.ai",
+      "http://api.openrouter.ai/v1",
+      "http://openrouter.ai/api/v1",
+      "HTTP://OPENROUTER.AI",
+      "ftp://openrouter.ai",
+      "ws://openrouter.ai",
+    ]) {
+      expect(() => assertOpenRouterHttpsUrl(url)).toThrow(/HTTPS/);
+    }
+  });
+
+  it("ignores empty and invalid urls", () => {
+    expect(() => assertOpenRouterHttpsUrl("")).not.toThrow();
+    expect(() => assertOpenRouterHttpsUrl("not a url")).not.toThrow();
+    expect(() => assertOpenRouterHttpsUrl(null)).not.toThrow();
   });
 });
 

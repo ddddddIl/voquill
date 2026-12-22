@@ -7,21 +7,40 @@ export const normalizeOpenAICompatibleBaseUrl = (
   return candidate.replace(/\/+$/, "");
 };
 
-export const isOpenRouterBaseUrl = (baseUrl?: string | null): boolean => {
+const parseUrl = (baseUrl?: string | null): URL | null => {
   if (!baseUrl) {
-    return false;
+    return null;
   }
 
   try {
-    const parsed = new URL(baseUrl.trim());
-    if (parsed.protocol !== "https:") {
-      return false;
-    }
-
-    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
-    return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+    return new URL(baseUrl.trim());
   } catch {
-    return false;
+    return null;
+  }
+};
+
+const isOpenRouterHostname = (hostname: string): boolean => {
+  const normalized = hostname.toLowerCase().replace(/\.$/, "");
+  return (
+    normalized === "openrouter.ai" || normalized.endsWith(".openrouter.ai")
+  );
+};
+
+export const isOpenRouterBaseUrl = (baseUrl?: string | null): boolean => {
+  const parsed = parseUrl(baseUrl);
+  return parsed?.protocol === "https:" && isOpenRouterHostname(parsed.hostname);
+};
+
+export const assertOpenRouterHttpsUrl = (baseUrl?: string | null): void => {
+  const parsed = parseUrl(baseUrl);
+  if (
+    parsed &&
+    isOpenRouterHostname(parsed.hostname) &&
+    parsed.protocol !== "https:"
+  ) {
+    throw new Error(
+      "OpenRouter base URL must use HTTPS to protect your API key and audio.",
+    );
   }
 };
 
