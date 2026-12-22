@@ -6,6 +6,7 @@ import { getAppState, produceAppState } from "../store";
 import { createId } from "../utils/id.utils";
 import { getLogger } from "../utils/log.utils";
 import { insertLocalTranscriptOutputViaPaste } from "../utils/output-routing.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   getMyEffectiveUserId,
   getMyUserPreferences,
@@ -74,6 +75,10 @@ const storeRemoteTranscription = async ({
 export const handleRemoteFinalTextReceived = async (
   payload: RemoteFinalTextReceivedPayload,
 ): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   const finalText = payload.text.trim();
   if (!finalText) {
     return;

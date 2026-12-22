@@ -7,6 +7,7 @@ const stateRef = vi.hoisted(() => ({
     userPrefs: null as Record<string, unknown> | null,
     appTargetById: {} as Record<string, Record<string, unknown>>,
     supportsPasteKeybinds: "disabled",
+    local: { pureModeEnabled: false },
   },
 }));
 
@@ -47,11 +48,13 @@ const prefs = (insertionMethod: string) => ({
 const setState = (
   userPrefs: Record<string, unknown> | null,
   appTargetById: Record<string, Record<string, unknown>> = {},
+  pureMode = false,
 ) => {
   stateRef.current = {
     userPrefs,
     appTargetById,
     supportsPasteKeybinds: "disabled",
+    local: { pureModeEnabled: pureMode },
   };
 };
 
@@ -134,5 +137,35 @@ describe("routeTranscriptOutput input capabilities", () => {
       expect.anything(),
     );
     expect(showFallbackMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores remote output and inserts locally in pure mode", async () => {
+    setState(
+      {
+        ...prefs("safe_paste"),
+        remoteOutputEnabled: true,
+        remoteTargetDeviceId: "receiver-1",
+      },
+      {},
+      true,
+    );
+    invokeMock.mockResolvedValue(undefined);
+
+    const result = await routeTranscriptOutput({
+      text: "hello",
+      mode: "dictation",
+      currentAppId: null,
+    });
+
+    expect(result).toEqual({ delivered: true, remote: false });
+    expect(invokeMock).toHaveBeenCalledWith("safe_paste_text", {
+      text: "hello",
+      keybind: null,
+      excludeFromHistory: true,
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "remote_sender_deliver_final_text",
+      expect.anything(),
+    );
   });
 });

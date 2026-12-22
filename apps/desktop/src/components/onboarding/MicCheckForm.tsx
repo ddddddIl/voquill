@@ -10,6 +10,7 @@ import {
 import { setAllModesToCloud } from "../../actions/user.actions";
 import { produceAppState, useAppStore } from "../../store";
 import { trackButtonClick } from "../../utils/analytics.utils";
+import { getIsPureModeActive } from "../../utils/pure-mode.utils";
 import { AudioWaveform } from "../common/AudioWaveform";
 import { MicrophoneSelector } from "../microphone/MicrophoneSelector";
 import {
@@ -113,9 +114,12 @@ export const MicCheckForm = () => {
   const handleConfirm = async () => {
     trackButtonClick("onboarding_mic_looks_good");
     await stopRecording();
+    const isPureMode = getIsPureModeActive();
     if (didSignUpWithAccount) {
-      if (isEnterprise) {
-        await setAllModesToCloud();
+      if (isEnterprise || isPureMode) {
+        if (!isPureMode) {
+          await setAllModesToCloud();
+        }
         goToOnboardingPage("tutorial");
       } else {
         goToOnboardingPage("unlockedPro");

@@ -17,6 +17,7 @@ import {
   resolveInsertionMethod,
 } from "./input-capabilities.utils";
 import { getLogger } from "./log.utils";
+import { getIsPureMode } from "./pure-mode.utils";
 import { sanitizeIndentation } from "./string.utils";
 import { getMyUserPreferences } from "./user.utils";
 
@@ -183,7 +184,11 @@ export const routeTranscriptOutput = async (
     ? (state.appTargetById[args.currentAppId] ?? null)
     : null;
 
-  if (prefs?.remoteOutputEnabled && prefs.remoteTargetDeviceId) {
+  if (
+    !getIsPureMode(state) &&
+    prefs?.remoteOutputEnabled &&
+    prefs.remoteTargetDeviceId
+  ) {
     if (!args.text.trim()) {
       return {
         delivered: false,

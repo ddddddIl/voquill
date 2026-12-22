@@ -18,6 +18,7 @@ import { DEFAULT_DICTATION_LIMIT_MINUTES } from "../utils/dictation-limit.utils"
 import { getIsEnterpriseEnabled } from "../utils/enterprise.utils";
 import { DEFAULT_HISTORY_RETENTION_LIMIT } from "../utils/history-retention.utils";
 import { PRIMARY_LANGUAGE_SENTINEL } from "../utils/language.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   EMAIL_TONE_ID,
   POLISHED_TONE_ID,
@@ -52,6 +53,10 @@ const navigateToOnboardingPage = (
 };
 
 export const goBackOnboardingPage = () => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     const previousPage = draft.onboarding.history.pop();
     if (previousPage) {
@@ -61,12 +66,20 @@ export const goBackOnboardingPage = () => {
 };
 
 export const goToOnboardingPage = (nextPage: OnboardingPageKey) => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     navigateToOnboardingPage(draft.onboarding, nextPage);
   });
 };
 
 export const resetOnboarding = () => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     Object.assign(draft.onboarding, INITIAL_ONBOARDING_STATE);
   });
@@ -97,6 +110,10 @@ export const setOnboardingPreferredMicrophone = (microphone: string | null) => {
 };
 
 export const submitOnboarding = async () => {
+  if (getIsPureModeActive()) {
+    return getMyUser(getAppState()) ?? undefined;
+  }
+
   const state = getAppState();
   const trimmedName = state.onboarding.name.trim();
   const preferredMicrophone =
@@ -237,6 +254,10 @@ export const submitOnboarding = async () => {
 };
 
 export const finishOnboarding = async () => {
+  if (getIsPureModeActive()) {
+    return getMyUser(getAppState()) ?? undefined;
+  }
+
   const state = getAppState();
   const existingUser = getMyUser(state);
   if (!existingUser) {

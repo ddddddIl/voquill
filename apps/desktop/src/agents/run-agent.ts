@@ -14,6 +14,7 @@ import { getAppState, produceAppState } from "../store";
 import { createTool } from "../tools";
 import { modifyAgentState } from "../utils/agent.utils";
 import { getLogger } from "../utils/log.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import type { AgentTypeConfig } from "./agent-configs";
 
 const POLL_INTERVAL_MS = 500;
@@ -262,6 +263,10 @@ function finalizeAssistantMessage(
 }
 
 function createLlmProvider(): AgentLlmProvider {
+  const state = getAppState();
+  if (getIsPureModeActive() && state.settings.agentMode.mode === "cloud") {
+    throw new Error("Voquill Cloud agent mode is unavailable in pure mode.");
+  }
   const { repo } = getAgentRepo();
   if (!repo) throw new Error("No LLM provider configured");
   return {

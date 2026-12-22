@@ -8,6 +8,7 @@ import {
   getEffectiveHistoryRetentionLimit,
   normalizeHistoryRetentionLimit,
 } from "../utils/history-retention.utils";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import {
   applyReplacements,
   applySymbolConversions,
@@ -82,6 +83,10 @@ export const closeRetranscribeDialog = () => {
 };
 
 export const openFlagTranscriptionDialog = (transcriptionId: string) => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   produceAppState((draft) => {
     draft.transcriptions.flagDialogTranscriptionId = transcriptionId;
     draft.transcriptions.flagDialogOpen = true;

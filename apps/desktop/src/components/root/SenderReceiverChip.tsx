@@ -6,10 +6,12 @@ import {
   getActiveRemoteTarget,
   getRemoteReceiverStatus,
 } from "../../utils/device.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getMyUserPreferences } from "../../utils/user.utils";
 
 export const SenderReceiverChip = () => {
   const intl = useIntl();
+  const isPureMode = useAppStore(getIsPureMode);
   const [activeRemoteTarget, remoteReceiverEnabled] = useAppStore((state) => [
     getActiveRemoteTarget(state),
     getRemoteReceiverStatus(state)?.enabled ?? false,
@@ -21,7 +23,7 @@ export const SenderReceiverChip = () => {
   const showSender = remoteOutputEnabled && activeRemoteTarget;
   const showReceiver = remoteReceiverEnabled;
 
-  if (!showSender && !showReceiver) return null;
+  if (isPureMode || (!showSender && !showReceiver)) return null;
 
   return (
     <Stack direction="row" spacing={0.5}>

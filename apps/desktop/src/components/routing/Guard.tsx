@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useIsOnboarded } from "../../hooks/user.hooks";
 import { useAppStore } from "../../store";
 import { isEnterpriseFlavor } from "../../utils/env.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { getIsLoggedIn } from "../../utils/user.utils";
 import { Redirect } from "./Redirectors";
 
@@ -17,6 +18,7 @@ type GuardState = {
   isOnboarded: boolean;
   isLoggedIn: boolean;
   isEnterpriseFlavor: boolean;
+  isPureMode: boolean;
 };
 
 type GuardEdge = {
@@ -40,11 +42,11 @@ const graph: Graph = {
       },
       {
         to: "dashboard",
-        condition: (s) => s.isOnboarded,
+        condition: (s) => s.isPureMode || s.isOnboarded,
       },
       {
         to: "onboarding",
-        condition: (s) => s.isLoggedIn && !s.isOnboarded,
+        condition: (s) => !s.isPureMode && s.isLoggedIn && !s.isOnboarded,
       },
     ],
     builder: () => <Redirect to="/welcome" />,
@@ -57,7 +59,7 @@ const graph: Graph = {
       },
       {
         to: "dashboard",
-        condition: (s) => s.isOnboarded,
+        condition: (s) => s.isPureMode || s.isOnboarded,
       },
     ],
     builder: () => <Redirect to="/onboarding" />,
@@ -70,7 +72,7 @@ const graph: Graph = {
       },
       {
         to: "welcome",
-        condition: (s) => !s.isOnboarded,
+        condition: (s) => !s.isPureMode && !s.isOnboarded,
       },
     ],
     builder: () => <Redirect to="/dashboard" />,
@@ -98,14 +100,16 @@ export type GuardProps = {
 export const Guard = ({ children, node }: GuardProps) => {
   const isOnboarded = useIsOnboarded();
   const isLoggedIn = useAppStore(getIsLoggedIn);
+  const isPureMode = useAppStore(getIsPureMode);
 
   const state = useMemo<GuardState>(
     () => ({
       isOnboarded,
       isLoggedIn,
       isEnterpriseFlavor: isEnterpriseFlavor(),
+      isPureMode,
     }),
-    [isOnboarded, isLoggedIn],
+    [isOnboarded, isLoggedIn, isPureMode],
   );
 
   const redirectTo = useMemo(() => {

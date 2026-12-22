@@ -19,7 +19,12 @@ import {
 } from "../utils/user.utils";
 import { BaseApiKeyRepo, LocalApiKeyRepo } from "./api-key.repo";
 import { BaseAppTargetRepo, LocalAppTargetRepo } from "./app-target.repo";
-import { BaseAuthRepo, CloudAuthRepo, EnterpriseAuthRepo } from "./auth.repo";
+import {
+  BaseAuthRepo,
+  CloudAuthRepo,
+  DisabledAuthRepo,
+  EnterpriseAuthRepo,
+} from "./auth.repo";
 import {
   BaseCalendarAccountRepo,
   LocalCalendarAccountRepo,
@@ -28,6 +33,7 @@ import { BaseCalendarRepo, GoogleCalendarRepo } from "./calendar.repo";
 import {
   BaseConfigRepo,
   CloudConfigRepo,
+  DisabledConfigRepo,
   EnterpriseConfigRepo,
 } from "./config.repo";
 import { EnterpriseRepo } from "./enterprise.repo";
@@ -54,6 +60,7 @@ import { BaseHotkeyRepo, LocalHotkeyRepo } from "./hotkey.repo";
 import {
   BaseMemberRepo,
   CloudMemberRepo,
+  DisabledMemberRepo,
   EnterpriseMemberRepo,
 } from "./member.repo";
 import {
@@ -144,6 +151,9 @@ const isEnterprise = () => getIsEnterpriseEnabled();
 const isLoggedIn = () => !!getAppState().auth;
 
 export const getMemberRepo = (): BaseMemberRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledMemberRepo();
+  }
   return isEnterprise() ? new EnterpriseMemberRepo() : new CloudMemberRepo();
 };
 
@@ -162,14 +172,23 @@ export const getTenantRepo = (): Nullable<BaseTenantRepo> => {
 };
 
 export const getConfigRepo = (): BaseConfigRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledConfigRepo();
+  }
   return isEnterprise() ? new EnterpriseConfigRepo() : new CloudConfigRepo();
 };
 
 export const getEnterpriseRepo = (): Nullable<EnterpriseRepo> => {
+  if (getIsPureModeActive()) {
+    return null;
+  }
   return isEnterprise() ? new EnterpriseRepo() : null;
 };
 
 export const getAuthRepo = (): BaseAuthRepo => {
+  if (getIsPureModeActive()) {
+    return new DisabledAuthRepo();
+  }
   return isEnterprise() ? new EnterpriseAuthRepo() : new CloudAuthRepo();
 };
 
@@ -283,6 +302,17 @@ const getGenTextRepoInternal = ({
   cloudModel: CloudModel;
 }): GenerateTextRepoOutput => {
   const state = getAppState();
+
+  if (prefs.mode === "cloud" && getIsPureModeActive()) {
+    return {
+      repo: null,
+      apiKeyId: null,
+      warnings: [
+        ...prefs.warnings,
+        "Voquill Cloud is unavailable in pure mode.",
+      ],
+    };
+  }
 
   if (prefs.mode === "cloud") {
     getLogger().verbose("Using cloud generate text repo with model");
@@ -466,6 +496,14 @@ export const getTranscribeAudioRepo = (
 ): TranscribeAudioRepoOutput => {
   // Prefs captured for a dictation are reused per attempt; never mutate them.
   const warnings = [...prefs.warnings];
+  if (prefs.mode === "cloud" && getIsPureModeActive()) {
+    warnings.push("Voquill Cloud transcription is unavailable in pure mode.");
+    return {
+      repo: new LocalTranscribeAudioRepo(),
+      apiKeyId: null,
+      warnings,
+    };
+  }
   if (prefs.mode === "cloud") {
     let repo: BaseTranscribeAudioRepo;
     if (getIsEnterpriseEnabled()) {

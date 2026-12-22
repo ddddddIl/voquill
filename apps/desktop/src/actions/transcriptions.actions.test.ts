@@ -1,11 +1,13 @@
 import type { Transcription, UserPreferences } from "@voquill/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INITIAL_APP_STATE } from "../state/app.state";
+import { INITIAL_LOCAL_STATE } from "../state/local.state";
 import { getAppState, setAppState } from "../store";
 import { FAILED_TRANSCRIPT_PLACEHOLDER } from "./transcribe.actions";
 import {
   findLatestSuccessfulTranscript,
   getCurrentHistoryRetentionLimit,
+  openFlagTranscriptionDialog,
   pruneTranscriptions,
   retranscribeTranscription,
 } from "./transcriptions.actions";
@@ -226,5 +228,24 @@ describe("pruneTranscriptions", () => {
       "b",
       "c",
     ]);
+  });
+});
+
+describe("openFlagTranscriptionDialog", () => {
+  it("does not open the flag dialog in pure mode", () => {
+    setAppState({
+      ...getAppState(),
+      local: { ...INITIAL_LOCAL_STATE, pureModeEnabled: true },
+      transcriptions: {
+        ...getAppState().transcriptions,
+        flagDialogOpen: false,
+        flagDialogTranscriptionId: null,
+      },
+    });
+
+    openFlagTranscriptionDialog("t1");
+
+    expect(getAppState().transcriptions.flagDialogOpen).toBe(false);
+    expect(getAppState().transcriptions.flagDialogTranscriptionId).toBeNull();
   });
 });

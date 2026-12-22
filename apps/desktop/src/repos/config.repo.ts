@@ -9,6 +9,12 @@ export abstract class BaseConfigRepo extends BaseRepo {
   abstract getFullConfig(): Promise<Nullable<Config>>;
 }
 
+export class DisabledConfigRepo extends BaseConfigRepo {
+  async getFullConfig(): Promise<Nullable<Config>> {
+    return null;
+  }
+}
+
 export class CloudConfigRepo extends BaseConfigRepo {
   async getFullConfig(): Promise<Nullable<Config>> {
     const res = await invokeHandler("config/getFullConfig", {});

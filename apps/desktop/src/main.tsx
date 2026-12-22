@@ -7,7 +7,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { Elements } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { FirebaseOptions, initializeApp } from "firebase/app";
-import { connectAuthEmulator } from "firebase/auth";
 import {
   connectFirestoreEmulator,
   getFirestore,
@@ -22,9 +21,9 @@ import { IntlProvider } from "react-intl";
 import { AppWithLoading } from "./components/root/AppWithLoading";
 import { SnackbarEmitter } from "./components/root/SnackbarEmitter";
 import { getIntlConfig } from "./i18n";
-import { useAppStore } from "./store";
+import { getAppState, useAppStore } from "./store";
 import { theme } from "./theme";
-import { createEffectiveAuth } from "./utils/auth.utils";
+import { configureEffectiveAuth, getEffectiveAuth } from "./utils/auth.utils";
 import { getIsEmulators, getStripePublicKey } from "./utils/env.utils";
 import { getIsPureMode } from "./utils/pure-mode.utils";
 
@@ -63,9 +62,9 @@ const app = initializeApp(firebaseConfig);
 
 initializeFirestore(app, { ignoreUndefinedProperties: true });
 
-const auth = createEffectiveAuth(app);
-if (getIsEmulators()) {
-  connectAuthEmulator(auth, `http://localhost:9099`);
+configureEffectiveAuth(app);
+if (!getIsPureMode(getAppState())) {
+  getEffectiveAuth();
 }
 
 const firestore = getFirestore(app);

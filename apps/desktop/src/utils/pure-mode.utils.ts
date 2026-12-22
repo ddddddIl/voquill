@@ -7,7 +7,7 @@ import {
 } from "./user.utils";
 
 export const getIsPureMode = (state: Pick<AppState, "local">): boolean => {
-  return Boolean(state.local.pureModeEnabled);
+  return Boolean(state.local?.pureModeEnabled);
 };
 
 export const getIsPureModeActive = (): boolean => {
