@@ -62,6 +62,7 @@ const createClient = (
   apiKey: string,
   baseUrl?: string,
   customFetch?: CustomFetch,
+  maxRetries = 2,
 ) => {
   // `dangerouslyAllowBrowser` is needed because this runs on a desktop tauri app.
   // The Tauri app doesn't run in a web browser and encrypts API keys locally, so this
@@ -71,7 +72,7 @@ const createClient = (
     baseURL: baseUrl,
     dangerouslyAllowBrowser: true,
     fetch: customFetch,
-    maxRetries: 0,
+    maxRetries,
   });
 };
 
@@ -140,7 +141,7 @@ export const openaiTranscribeAudio = async ({
   prompt,
   language,
 }: OpenAITranscriptionArgs): Promise<OpenAITranscribeAudioOutput> => {
-  const client = createClient(apiKey);
+  const client = createClient(apiKey, undefined, undefined, 0);
 
   const response = await retry({
     retries: 3,
@@ -189,7 +190,7 @@ export const openaiGenerateTextResponse = async ({
   jsonResponse,
   customFetch,
 }: OpenAIGenerateTextArgs): Promise<OpenAIGenerateResponseOutput> => {
-  const client = createClient(apiKey, baseUrl, customFetch);
+  const client = createClient(apiKey, baseUrl, customFetch, 0);
 
   const messages: ChatCompletionMessageParam[] = [];
   if (system) {
