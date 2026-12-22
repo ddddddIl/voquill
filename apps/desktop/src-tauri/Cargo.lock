@@ -68,7 +68,9 @@ dependencies = [
  "url",
  "wgpu",
  "windows 0.61.3",
+ "wl-clipboard-rs",
  "x11",
+ "x11rb",
  "zip 2.4.2",
 ]
 
