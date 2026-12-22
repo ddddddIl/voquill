@@ -6,6 +6,8 @@ import {
   TranscribeAudioOutput,
   TranscribeSegmentInput,
 } from "../../src/repos/transcribe-audio.repo";
+import { INITIAL_APP_STATE } from "../../src/state/app.state";
+import { setAppState } from "../../src/store";
 import { getStringSimilarity } from "../../src/utils/string.utils";
 import { getGroqApiKey } from "../helpers/env.utils";
 
@@ -97,32 +99,8 @@ const normalize = (text: string) =>
     .replace(/\s+/g, " ") // collapse whitespace
     .trim();
 
-type DurArgs = {
-  segmentDurationSec: number;
-  overlapDurationSec: number;
-  batchChunkCount: number;
-};
-
 class TestGroqTranscribeAudioRepo extends GroqTranscribeAudioRepo {
   public segmentCount = 0;
-  private durArgs: DurArgs;
-
-  constructor(apiKey: string, durArgs: DurArgs) {
-    super(apiKey, "whisper-large-v3-turbo");
-    this.durArgs = durArgs;
-  }
-
-  protected override getSegmentDurationSec(): number {
-    return this.durArgs.segmentDurationSec;
-  }
-
-  protected override getOverlapDurationSec(): number {
-    return this.durArgs.overlapDurationSec;
-  }
-
-  protected override getBatchChunkCount(): number {
-    return this.durArgs.batchChunkCount;
-  }
 
   protected override async transcribeSegment(
     input: TranscribeSegmentInput,
@@ -139,11 +117,17 @@ describe("Groq Transcription Integration", () => {
 
   it("should transcribe audio with segment splitting and merging", async () => {
     const apiKey = getGroqApiKey();
-    const repo = new TestGroqTranscribeAudioRepo(apiKey, {
-      segmentDurationSec: 20,
-      overlapDurationSec: 8, // step = 20 - 8 = 12s, with enough overlap for quality merging
-      batchChunkCount: 2,
-    });
+    const state = structuredClone(INITIAL_APP_STATE);
+    state.local.transcriptionMaxSegmentSeconds = 15;
+    state.local.transcriptionConcurrency = 2;
+    // Retries would call transcribeSegment again and inflate segmentCount.
+    state.local.transcriptionMaxAttempts = 1;
+    setAppState(state, true);
+
+    const repo = new TestGroqTranscribeAudioRepo(
+      apiKey,
+      "whisper-large-v3-turbo",
+    );
 
     const wavBuffer = readFileSync(audioPath);
     const { samples, sampleRate } = parseWavFile(wavBuffer);
@@ -156,8 +140,8 @@ describe("Groq Transcription Integration", () => {
     console.log(`Segments processed: ${repo.segmentCount}`);
     console.log(`Transcription: ${result.text}`);
 
-    // Verify multiple segments were processed (44s audio with 15s segments, 12s step)
-    // Expected: 0-15s, 12-27s, 24-39s, 36-44s = 4 segments
+    // 44.12s audio with 15s segments and a fixed 5s overlap (10s step)
+    // Expected: 0-15s, 10-25s, 20-35s, 30-44.12s = 4 segments
     expect(repo.segmentCount).toBe(4);
 
     // Verify we got text back
@@ -173,8 +157,12 @@ describe("Groq Transcription Integration", () => {
 
     const normalizedResult = normalize(result.text);
     const normalizedExpected = normalize(expectedText);
-    console.log(`Normalized Expected (${normalizedExpected.length} chars):\n${normalizedExpected}\n`);
-    console.log(`Normalized Result (${normalizedResult.length} chars):\n${normalizedResult}\n`);
+    console.log(
+      `Normalized Expected (${normalizedExpected.length} chars):\n${normalizedExpected}\n`,
+    );
+    console.log(
+      `Normalized Result (${normalizedResult.length} chars):\n${normalizedResult}\n`,
+    );
 
     // Calculate similarity (0-1 ratio)
     const similarity = getStringSimilarity(
