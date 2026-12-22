@@ -1,3 +1,9 @@
+import {
+  DEFAULT_TRANSCRIPTION_CONCURRENCY,
+  DEFAULT_TRANSCRIPTION_MAX_ATTEMPTS,
+  DEFAULT_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+} from "../utils/transcription-options.utils";
+
 export type LocalState = {
   assistantModeEnabled: boolean;
   pureModeEnabled?: boolean;
@@ -12,6 +18,9 @@ export type LocalState = {
   disableAutoStyleLoading?: boolean;
   /** Dismissed event reminders by event key, with when each stops mattering. */
   dismissedEventReminders?: Record<string, number>;
+  transcriptionConcurrency?: number;
+  transcriptionMaxSegmentSeconds?: number;
+  transcriptionMaxAttempts?: number;
 };
 
 export const INITIAL_LOCAL_STATE: LocalState = {
@@ -26,4 +35,7 @@ export const INITIAL_LOCAL_STATE: LocalState = {
   accurateDictationEnabled: false,
   hasHiddenTrialExtensionCard: false,
   disableAutoStyleLoading: false,
+  transcriptionConcurrency: DEFAULT_TRANSCRIPTION_CONCURRENCY,
+  transcriptionMaxSegmentSeconds: DEFAULT_TRANSCRIPTION_MAX_SEGMENT_SECONDS,
+  transcriptionMaxAttempts: DEFAULT_TRANSCRIPTION_MAX_ATTEMPTS,
 };
