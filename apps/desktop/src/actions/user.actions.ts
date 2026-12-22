@@ -305,6 +305,7 @@ export const setPureModeEnabled = async (enabled: boolean): Promise<void> => {
   produceAppState((draft) => {
     draft.local.pureModeEnabled = true;
     setCurrentUser(draft, localUser);
+    draft.auth = null;
   });
   await saveLocalUserForPureMode(localUser);
 };

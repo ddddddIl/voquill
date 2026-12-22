@@ -235,6 +235,24 @@ describe("DictationStrategy.handleTranscript", () => {
     });
   });
 
+  it("keeps pasting live segments when the failure toast cannot be shown", async () => {
+    mocks.realtimeOutputEnabled = true;
+    mocks.routeTranscriptOutput
+      .mockRejectedValueOnce(new Error("stdin closed"))
+      .mockResolvedValue({ delivered: true, remote: false });
+    mocks.showToast.mockRejectedValue(new Error("pill unavailable"));
+    const strategy = new DictationStrategy();
+
+    strategy.handleInterimSegment("hello there");
+    strategy.handleInterimSegment("world");
+
+    const result = await strategy.handleTranscript(params());
+
+    expect(routedTexts()).toEqual(["hello there ", "world "]);
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(result.transcript).toBe("hello there world");
+  });
+
   it("does not deliver a recovered transcript after the dictation was cancelled", async () => {
     mocks.realtimeOutputEnabled = true;
     const controller = new AbortController();

@@ -30,7 +30,9 @@ export const configureEffectiveAuth = (app: FirebaseApp): void => {
 export const getEffectiveAuth = (): Auth => {
   if (!_auth) {
     if (!_app) {
-      throw new Error("Auth has not been initialized. Call createAuth first.");
+      throw new Error(
+        "Auth has not been initialized. Call configureEffectiveAuth first.",
+      );
     }
     _auth = initializeEffectiveAuth(_app);
   }

@@ -83,6 +83,8 @@ describe("effective auth initialization", () => {
   it("throws when called before an app is configured", async () => {
     const { getEffectiveAuth } = await loadAuthUtils();
 
-    expect(() => getEffectiveAuth()).toThrow("Auth has not been initialized");
+    expect(() => getEffectiveAuth()).toThrow(
+      "Auth has not been initialized. Call configureEffectiveAuth first.",
+    );
   });
 });
