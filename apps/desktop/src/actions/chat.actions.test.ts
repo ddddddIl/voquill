@@ -1,6 +1,7 @@
 import type { LlmChatInput, LlmStreamEvent } from "@voquill/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INITIAL_APP_STATE } from "../state/app.state";
+import { INITIAL_LOCAL_STATE } from "../state/local.state";
 import { getAppState, setAppState } from "../store";
 import { sendChatMessage } from "./chat.actions";
 
@@ -102,5 +103,21 @@ describe("sendChatMessage", () => {
       "assistant",
     ]);
     expect(getAppState().agentStateByConversationId).toEqual({});
+  });
+
+  it("refuses cloud agent mode while pure mode is active", async () => {
+    setAppState({
+      ...structuredClone(INITIAL_APP_STATE),
+      local: { ...INITIAL_LOCAL_STATE, pureModeEnabled: true },
+      settings: {
+        ...INITIAL_APP_STATE.settings,
+        agentMode: { ...INITIAL_APP_STATE.settings.agentMode, mode: "cloud" },
+      },
+    });
+
+    await expect(sendChatMessage(CONVERSATION_ID, "Hello")).rejects.toThrow(
+      "Voquill Cloud agent mode is unavailable in pure mode.",
+    );
+    expect(llm.inputs).toEqual([]);
   });
 });

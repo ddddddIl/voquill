@@ -18,6 +18,7 @@ import type {
 import { getLogger } from "../utils/log.utils";
 import { getMemberExceedsLimitByState } from "../utils/member.utils";
 import { routeTranscriptOutput } from "../utils/output-routing.utils";
+import { getIsPureMode } from "../utils/pure-mode.utils";
 import {
   applyReplacements,
   applySymbolConversions,
@@ -53,7 +54,11 @@ export class DictationStrategy extends BaseStrategy {
   }
 
   private getActiveRemoteTargetDeviceId(): string | null {
-    const prefs = getMyUserPreferences(getAppState());
+    const state = getAppState();
+    if (getIsPureMode(state)) {
+      return null;
+    }
+    const prefs = getMyUserPreferences(state);
     if (!prefs?.remoteOutputEnabled || !prefs.remoteTargetDeviceId) {
       return null;
     }
@@ -289,7 +294,11 @@ export class DictationStrategy extends BaseStrategy {
             mode: "dictation",
             currentAppId: args.currentApp?.id ?? null,
           });
-          if (result.remote && result.delivered) {
+          if (
+            !getIsPureMode(getAppState()) &&
+            result.remote &&
+            result.delivered
+          ) {
             remoteStatus = "sent";
             showSnackbar("Transcript sent to paired receiver.", {
               mode: "success",

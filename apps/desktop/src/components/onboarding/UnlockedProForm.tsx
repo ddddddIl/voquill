@@ -11,6 +11,7 @@ import { FormattedMessage } from "react-intl";
 import { goToOnboardingPage } from "../../actions/onboarding.actions";
 import { setAllModesToCloud } from "../../actions/user.actions";
 import { trackButtonClick } from "../../utils/analytics.utils";
+import { getIsPureModeActive } from "../../utils/pure-mode.utils";
 import { Logo } from "../common/Logo";
 import {
   BackButton,
@@ -40,7 +41,9 @@ const scaleIn = {
 export const UnlockedProForm = () => {
   const handleContinue = async () => {
     trackButtonClick("onboarding_unlocked_pro_continue");
-    await setAllModesToCloud();
+    if (!getIsPureModeActive()) {
+      await setAllModesToCloud();
+    }
     goToOnboardingPage("tutorial");
   };
 

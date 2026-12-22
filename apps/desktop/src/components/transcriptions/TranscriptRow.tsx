@@ -31,6 +31,7 @@ import { getTranscriptionRepo } from "../../repos";
 import { produceAppState, useAppStore } from "../../store";
 import { getActiveRemoteTarget } from "../../utils/device.utils";
 import { getIsVoquillCloudUser } from "../../utils/member.utils";
+import { getIsPureMode } from "../../utils/pure-mode.utils";
 import { TypographyWithMore } from "../common/TypographyWithMore";
 import { AudioPlayerPill } from "./AudioPlayerPill";
 
@@ -41,6 +42,7 @@ export type TranscriptionRowProps = {
 export const TranscriptionRow = ({ id }: TranscriptionRowProps) => {
   const intl = useIntl();
   const isCloudUser = useAppStore(getIsVoquillCloudUser);
+  const isPureMode = useAppStore(getIsPureMode);
   const transcription = useAppStore((state) =>
     getRec(state.transcriptionById, id),
   );
@@ -207,7 +209,7 @@ export const TranscriptionRow = ({ id }: TranscriptionRowProps) => {
               <DeleteOutlineRoundedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          {!isRemoteTranscript && activeRemoteTarget && (
+          {!isPureMode && !isRemoteTranscript && activeRemoteTarget && (
             <Tooltip
               title={intl.formatMessage(
                 { defaultMessage: "Send to {name}" },
@@ -280,7 +282,7 @@ export const TranscriptionRow = ({ id }: TranscriptionRowProps) => {
                   <FileDownloadOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              {isCloudUser && (
+              {isCloudUser && !isPureMode && (
                 <Tooltip
                   title={intl.formatMessage({
                     defaultMessage: "Report a problem with this transcription",

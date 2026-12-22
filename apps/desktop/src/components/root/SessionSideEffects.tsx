@@ -69,6 +69,7 @@ export const SessionSideEffects = () => {
     const connectedRef = ref(db, ".info/connected");
     handle.connectedUnsubscribe = onValue(connectedRef, (snapshot) => {
       if (snapshot.val() !== true) return;
+      if (getIsPureModeActive()) return;
       update(sessionRef, { name: sessionName, lastActive: Date.now() }).catch(
         (error) =>
           getLogger().warning(`Session reconnect update failed: ${error}`),
@@ -81,6 +82,7 @@ export const SessionSideEffects = () => {
     });
 
     handle.listenerUnsubscribe = onValue(sessionRef, async (snapshot) => {
+      if (getIsPureModeActive()) return;
       const data = snapshot.val();
       if (!data?.pasteText || !data?.pasteTimestamp) return;
       if (data.pasteTimestamp <= handle.lastConsumedTimestamp) return;

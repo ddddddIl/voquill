@@ -40,6 +40,57 @@ export abstract class BaseAuthRepo extends BaseRepo {
   ): () => void;
 }
 
+const pureModeAuthError = () =>
+  new Error("Voquill Cloud accounts are unavailable in pure mode.");
+
+export class DisabledAuthRepo extends BaseAuthRepo {
+  async signUpWithEmail(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async sendEmailVerificationForCurrentUser(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async signOut(): Promise<void> {
+    await Promise.resolve();
+  }
+
+  async signInWithEmail(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async sendPasswordResetRequest(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async signInWithGoogleTokens(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async signInWithSsoTokens(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  getCurrentUser(): AuthUser | null {
+    return null;
+  }
+
+  async deleteMyAccount(): Promise<void> {
+    throw pureModeAuthError();
+  }
+
+  async refreshTokens(): Promise<void> {}
+
+  onAuthStateChanged(
+    callback: (user: AuthUser | null) => void,
+    _onError: (error: Error) => void,
+  ): () => void {
+    callback(null);
+    return () => {};
+  }
+}
+
 export class CloudAuthRepo extends BaseAuthRepo {
   async signUpWithEmail(email: string, password: string): Promise<void> {
     await createUserWithEmailAndPassword(getEffectiveAuth(), email, password);

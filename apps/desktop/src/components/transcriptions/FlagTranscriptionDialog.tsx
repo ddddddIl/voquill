@@ -21,6 +21,10 @@ import { getTranscriptionRepo } from "../../repos";
 import { useAppStore } from "../../store";
 import { buildWaveFile, ensureFloat32Array } from "../../utils/audio.utils";
 import { getEffectiveAuth } from "../../utils/auth.utils";
+import {
+  getIsPureMode,
+  getIsPureModeActive,
+} from "../../utils/pure-mode.utils";
 import { AudioPlayerPill } from "./AudioPlayerPill";
 import { TranscriptionTextBlock } from "./TranscriptionTextBlock";
 
@@ -43,6 +47,7 @@ const formatPostProcessModeLabel = (
 
 export const FlagTranscriptionDialog = () => {
   const open = useAppStore((state) => state.transcriptions.flagDialogOpen);
+  const isPureMode = useAppStore(getIsPureMode);
   const transcription = useAppStore((state) => {
     const id = state.transcriptions.flagDialogTranscriptionId;
     if (!id) return null;
@@ -61,7 +66,7 @@ export const FlagTranscriptionDialog = () => {
   }, [submitting]);
 
   const handleSubmit = useCallback(async () => {
-    if (!transcription) return;
+    if (!transcription || getIsPureModeActive()) return;
 
     const auth = getEffectiveAuth();
     const uid = auth.currentUser?.uid;
@@ -162,6 +167,10 @@ export const FlagTranscriptionDialog = () => {
     }
     return prompt && prompt.length > 0 ? prompt : null;
   }, [transcription?.postProcessPrompt, rawTranscriptText]);
+
+  if (isPureMode) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
@@ -272,7 +281,7 @@ export const FlagTranscriptionDialog = () => {
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={!transcription || submitting}
+          disabled={!transcription || submitting || isPureMode}
         >
           <FormattedMessage defaultMessage="Submit" />
         </Button>

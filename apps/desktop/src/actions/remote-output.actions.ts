@@ -2,11 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { getActiveRemoteTarget } from "../utils/device.utils";
 import { getAppState } from "../store";
 import { getIntl } from "../i18n/intl";
+import { getIsPureModeActive } from "../utils/pure-mode.utils";
 import { showErrorSnackbar, showSnackbar } from "./app.actions";
 
 export const sendRemoteTestOutput = async (
   targetDeviceId: string,
 ): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   await invoke<void>("remote_sender_deliver_final_text", {
     args: {
       targetDeviceId,
@@ -25,6 +30,10 @@ export const sendTextToActiveRemoteTarget = async (
   text: string,
   mode: "dictation" | "test" = "dictation",
 ): Promise<void> => {
+  if (getIsPureModeActive()) {
+    return;
+  }
+
   const state = getAppState();
   const target = getActiveRemoteTarget(state);
   const intl = getIntl();

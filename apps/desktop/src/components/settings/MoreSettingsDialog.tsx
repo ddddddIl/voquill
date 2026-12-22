@@ -23,6 +23,7 @@ import {
   setIncognitoModeEnabled,
   setIncognitoModeIncludeInStats,
   setMenuBarIconHidden,
+  setPureModeEnabled,
   setRealtimeOutputEnabled,
   setStylingMode,
 } from "../../actions/user.actions";
@@ -199,9 +200,7 @@ export const MoreSettingsDialog = () => {
       );
       return;
     }
-    produceAppState((draft) => {
-      draft.local.pureModeEnabled = enabled;
-    });
+    void setPureModeEnabled(enabled);
   };
 
   const handleToggleIncognitoIncludeInStats = (

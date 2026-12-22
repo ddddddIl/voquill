@@ -22,6 +22,7 @@ import { openUpgradePlanDialog } from "../../actions/pricing.actions";
 import {
   refreshRemoteReceiverStatus,
   startRemoteReceiver,
+  stopRemoteReceiver,
 } from "../../actions/remote-receiver.actions";
 import { handleRemoteFinalTextReceived } from "../../actions/remote-transcript.actions";
 import { findLatestSuccessfulTranscript } from "../../actions/transcriptions.actions";
@@ -498,6 +499,20 @@ export const AppSideEffects = () => {
       }
     }
   }, [initReady, isPureMode]);
+
+  useAsyncEffect(async () => {
+    if (!isPureMode) {
+      return;
+    }
+
+    try {
+      await stopRemoteReceiver();
+    } catch (error) {
+      getLogger().warning(
+        `Failed to stop remote receiver in pure mode: ${error}`,
+      );
+    }
+  }, [isPureMode]);
 
   useEffect(() => {
     if (streamReady && initReady && !initialized && enterpriseReady) {
