@@ -4,6 +4,7 @@ import {
   DEFAULT_INSERTION_METHOD,
   DEFAULT_TYPING_NEWLINE_MODE,
   HYBRID_PASTE_LENGTH_THRESHOLD,
+  normalizeInsertionMethod,
   type AppTarget,
   type InsertionMethod,
   type RouteTranscriptOutputArgs,
@@ -17,6 +18,7 @@ import {
   resolveInsertionMethod,
 } from "./input-capabilities.utils";
 import { getLogger } from "./log.utils";
+import { normalizeTypingNewlineMode } from "./output-policy.utils";
 import { sanitizeIndentation } from "./string.utils";
 import { getMyUserPreferences } from "./user.utils";
 
@@ -165,6 +167,9 @@ const insertLocalTranscriptOutput = async (
       return;
     }
     case "copy_only":
+      if (!sanitized.trim()) {
+        return;
+      }
       await copyToClipboard(sanitized, options.excludeFromHistory);
       return;
     default: {
@@ -205,9 +210,13 @@ export const routeTranscriptOutput = async (
     };
   }
 
+  const currentAppInsertionMethod = normalizeInsertionMethod(
+    currentApp?.insertionMethod,
+  );
+  const prefsInsertionMethod = normalizeInsertionMethod(prefs?.insertionMethod);
   let insertionMethod: InsertionMethod =
-    currentApp?.insertionMethod ??
-    prefs?.insertionMethod ??
+    currentAppInsertionMethod ??
+    prefsInsertionMethod ??
     DEFAULT_INSERTION_METHOD;
 
   if (insertionMethod === "accessibility") {
@@ -224,9 +233,25 @@ export const routeTranscriptOutput = async (
     }
   }
 
+  const resolveTypingNewlineMode = (
+    method: InsertionMethod | null,
+    mode: TypingNewlineMode | null | undefined,
+  ): TypingNewlineMode | null => {
+    const normalized = normalizeTypingNewlineMode(mode);
+    if (normalized) {
+      return normalized;
+    }
+    return method === "type" ? DEFAULT_TYPING_NEWLINE_MODE : null;
+  };
   const typingNewlineMode: TypingNewlineMode =
-    currentApp?.typingNewlineMode ??
-    prefs?.typingNewlineMode ??
+    resolveTypingNewlineMode(
+      currentAppInsertionMethod,
+      currentApp?.typingNewlineMode,
+    ) ??
+    resolveTypingNewlineMode(
+      prefsInsertionMethod,
+      prefs?.typingNewlineMode,
+    ) ??
     DEFAULT_TYPING_NEWLINE_MODE;
 
   const excludeFromHistory = resolveClipboardExcludeHistory(

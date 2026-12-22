@@ -1,6 +1,8 @@
 import {
   AgentMode,
   DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+  DEFAULT_INSERTION_METHOD,
+  DEFAULT_TYPING_NEWLINE_MODE,
   DictationPillVisibility,
   Nullable,
   normalizeInsertionMethod,
@@ -63,7 +65,7 @@ type LocalUserPreferences = {
   menuBarIconHidden: boolean;
   insertionMethod: Nullable<string>;
   typingNewlineMode: Nullable<string>;
-  clipboardExcludeHistory: boolean;
+  clipboardExcludeHistory: Nullable<boolean>;
   typingSpeedMs: Nullable<number>;
 };
 
@@ -82,55 +84,67 @@ const normalizePostProcessingMode = (
 
 export const fromLocalPreferences = (
   preferences: LocalUserPreferences,
-): UserPreferences => ({
-  userId: preferences.userId,
-  transcriptionMode: preferences.transcriptionMode,
-  transcriptionApiKeyId: preferences.transcriptionApiKeyId,
-  transcriptionDevice: preferences.transcriptionDevice,
-  transcriptionModelSize: preferences.transcriptionModelSize,
-  postProcessingMode: normalizePostProcessingMode(
-    preferences.postProcessingMode,
-  ),
-  postProcessingApiKeyId: preferences.postProcessingApiKeyId,
-  postProcessingOllamaUrl: preferences.postProcessingOllamaUrl,
-  postProcessingOllamaModel: preferences.postProcessingOllamaModel,
-  activeToneId: preferences.activeToneId,
-  gotStartedAt: preferences.gotStartedAt,
-  gpuEnumerationEnabled: preferences.gpuEnumerationEnabled,
-  agentMode: preferences.agentMode,
-  agentModeApiKeyId: preferences.agentModeApiKeyId,
-  openclawGatewayUrl: preferences.openclawGatewayUrl ?? null,
-  openclawToken: preferences.openclawToken ?? null,
-  lastSeenFeature: preferences.lastSeenFeature,
-  isEnterprise: preferences.isEnterprise,
-  activeDictationLanguage: preferences.activeDictationLanguage ?? null,
-  preferredMicrophone: preferences.preferredMicrophone ?? null,
-  ignoreUpdateDialog: preferences.ignoreUpdateDialog ?? false,
-  incognitoModeEnabled: preferences.incognitoModeEnabled ?? false,
-  incognitoModeIncludeInStats: preferences.incognitoModeIncludeInStats ?? false,
-  dictationLimitMinutes: normalizeDictationLimitMinutes(
-    preferences.dictationLimitMinutes,
-  ),
-  historyRetentionLimit: normalizeHistoryRetentionLimit(
-    preferences.historyRetentionLimit,
-  ),
-  dictationPillVisibility: getEffectivePillVisibility(
-    preferences.dictationPillVisibility,
-  ),
-  realtimeOutputEnabled: preferences.realtimeOutputEnabled ?? false,
-  remoteOutputEnabled: preferences.remoteOutputEnabled ?? false,
-  remoteTargetDeviceId: preferences.remoteTargetDeviceId ?? null,
-  remoteReceiverPort: preferences.remoteReceiverPort ?? null,
-  remoteReceiverAutoStart: preferences.remoteReceiverAutoStart ?? false,
-  dictationAudioDim: preferences.dictationAudioDim ?? 1.0,
-  pasteKeybind: preferences.pasteKeybind ?? null,
-  menuBarIconHidden: preferences.menuBarIconHidden ?? false,
-  insertionMethod: normalizeInsertionMethod(preferences.insertionMethod),
-  typingNewlineMode: normalizeTypingNewlineMode(preferences.typingNewlineMode),
-  clipboardExcludeHistory:
-    preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
-  typingSpeedMs: preferences.typingSpeedMs ?? null,
-});
+): UserPreferences => {
+  const insertionMethod =
+    normalizeInsertionMethod(preferences.insertionMethod) ??
+    DEFAULT_INSERTION_METHOD;
+  const typingNewlineMode = normalizeTypingNewlineMode(
+    preferences.typingNewlineMode,
+  );
+  return {
+    userId: preferences.userId,
+    transcriptionMode: preferences.transcriptionMode,
+    transcriptionApiKeyId: preferences.transcriptionApiKeyId,
+    transcriptionDevice: preferences.transcriptionDevice,
+    transcriptionModelSize: preferences.transcriptionModelSize,
+    postProcessingMode: normalizePostProcessingMode(
+      preferences.postProcessingMode,
+    ),
+    postProcessingApiKeyId: preferences.postProcessingApiKeyId,
+    postProcessingOllamaUrl: preferences.postProcessingOllamaUrl,
+    postProcessingOllamaModel: preferences.postProcessingOllamaModel,
+    activeToneId: preferences.activeToneId,
+    gotStartedAt: preferences.gotStartedAt,
+    gpuEnumerationEnabled: preferences.gpuEnumerationEnabled,
+    agentMode: preferences.agentMode,
+    agentModeApiKeyId: preferences.agentModeApiKeyId,
+    openclawGatewayUrl: preferences.openclawGatewayUrl ?? null,
+    openclawToken: preferences.openclawToken ?? null,
+    lastSeenFeature: preferences.lastSeenFeature,
+    isEnterprise: preferences.isEnterprise,
+    activeDictationLanguage: preferences.activeDictationLanguage ?? null,
+    preferredMicrophone: preferences.preferredMicrophone ?? null,
+    ignoreUpdateDialog: preferences.ignoreUpdateDialog ?? false,
+    incognitoModeEnabled: preferences.incognitoModeEnabled ?? false,
+    incognitoModeIncludeInStats:
+      preferences.incognitoModeIncludeInStats ?? false,
+    dictationLimitMinutes: normalizeDictationLimitMinutes(
+      preferences.dictationLimitMinutes,
+    ),
+    historyRetentionLimit: normalizeHistoryRetentionLimit(
+      preferences.historyRetentionLimit,
+    ),
+    dictationPillVisibility: getEffectivePillVisibility(
+      preferences.dictationPillVisibility,
+    ),
+    realtimeOutputEnabled: preferences.realtimeOutputEnabled ?? false,
+    remoteOutputEnabled: preferences.remoteOutputEnabled ?? false,
+    remoteTargetDeviceId: preferences.remoteTargetDeviceId ?? null,
+    remoteReceiverPort: preferences.remoteReceiverPort ?? null,
+    remoteReceiverAutoStart: preferences.remoteReceiverAutoStart ?? false,
+    dictationAudioDim: preferences.dictationAudioDim ?? 1.0,
+    pasteKeybind: preferences.pasteKeybind ?? null,
+    menuBarIconHidden: preferences.menuBarIconHidden ?? false,
+    insertionMethod,
+    typingNewlineMode:
+      insertionMethod === "type" && typingNewlineMode == null
+        ? DEFAULT_TYPING_NEWLINE_MODE
+        : typingNewlineMode,
+    clipboardExcludeHistory:
+      preferences.clipboardExcludeHistory ?? DEFAULT_CLIPBOARD_EXCLUDE_HISTORY,
+    typingSpeedMs: preferences.typingSpeedMs ?? null,
+  };
+};
 
 export const toLocalPreferences = (
   preferences: UserPreferences,
