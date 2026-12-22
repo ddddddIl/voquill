@@ -352,6 +352,19 @@ const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
   return btoa(binary);
 };
 
+const isInFlightBudgetExhausted = (errorText: string): boolean => {
+  try {
+    const parsed = JSON.parse(errorText) as {
+      error?: { metadata?: { reason?: unknown } };
+      metadata?: { reason?: unknown };
+    } | null;
+    const reason = parsed?.error?.metadata?.reason ?? parsed?.metadata?.reason;
+    return reason === "in_flight_budget_exhausted";
+  } catch {
+    return false;
+  }
+};
+
 export const openrouterTranscribeAudio = async ({
   apiKey,
   baseUrl,
@@ -410,8 +423,13 @@ export const openrouterTranscribeAudio = async ({
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error");
+    const baseMessage = `OpenRouter transcription failed (${response.status}): ${errorText}`;
+    const message =
+      response.status === 402 && isInFlightBudgetExhausted(errorText)
+        ? `${baseMessage}\nYour available credits are currently held by requests that haven't finished yet. Wait for them to finish and try again, or add credits to raise your limit.`
+        : baseMessage;
     throw new OpenRouterHttpError(
-      `OpenRouter transcription failed (${response.status}): ${errorText}`,
+      message,
       response.status,
       parseRetryAfterMs(readRetryAfterHeader(response)),
     );
