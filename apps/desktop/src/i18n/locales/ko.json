@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "스타일 선택을 해제할 수 없습니다: 사용자를 찾을 수 없습니다.",
   "unable_to_download_model_model_error": "\"{model}\" 모델을 다운로드할 수 없습니다: {error}",
   "unable_to_fetch_models_from_groq": "Groq에서 모델을 가져올 수 없습니다.",
+  "unable_to_insert_transcription": "음성 변환 내용을 삽입할 수 없습니다.",
   "unable_to_load_local_devices_error": "로컬 장치를 불러올 수 없습니다: {error}",
   "unable_to_load_local_model_status_error": "로컬 모델 상태를 불러올 수 없습니다: {error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "마이크 마이그레이션 상태를 표시할 수 없습니다: 사용자를 찾을 수 없습니다.",

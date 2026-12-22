@@ -981,6 +981,7 @@
   "unable_to_deselect_style_user_not_found": "无法取消选择风格：未找到用户。",
   "unable_to_download_model_model_error": "无法下载“{model}”模型：{error}",
   "unable_to_fetch_models_from_groq": "无法从 Groq 获取模型。",
+  "unable_to_insert_transcription": "无法插入转录内容。",
   "unable_to_load_local_devices_error": "无法加载本地设备：{error}",
   "unable_to_load_local_model_status_error": "无法加载本地模型状态：{error}",
   "unable_to_mark_microphone_as_migrated_user_not_found": "无法标记麦克风迁移状态：未找到用户。",
