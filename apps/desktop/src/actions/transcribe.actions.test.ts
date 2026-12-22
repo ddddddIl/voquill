@@ -61,6 +61,16 @@ const transcription = (id: string, transcript = "Hello."): Transcription => ({
   isDeleted: false,
 });
 
+const loadedPrefs = (
+  overrides: Partial<UserPreferences> = {},
+): UserPreferences =>
+  ({
+    historyRetentionLimit: 20,
+    incognitoModeEnabled: false,
+    incognitoModeIncludeInStats: false,
+    ...overrides,
+  }) as UserPreferences;
+
 describe("storeFailedTranscription", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -69,7 +79,7 @@ describe("storeFailedTranscription", () => {
       async (transcription: Transcription) => transcription,
     );
     mocks.pruneTranscriptions.mockResolvedValue([]);
-    setAppState({ ...INITIAL_APP_STATE });
+    setAppState({ ...INITIAL_APP_STATE, userPrefs: loadedPrefs() });
   });
 
   it("saves the audio and a failed History entry once, without counting words", async () => {
@@ -122,6 +132,7 @@ describe("storeFailedTranscription", () => {
   it("prunes old transcriptions after saving a failed dictation and drops them from state", async () => {
     setAppState({
       ...INITIAL_APP_STATE,
+      userPrefs: loadedPrefs(),
       transcriptionById: {
         old: transcription("old", FAILED_TRANSCRIPT_PLACEHOLDER),
       },
@@ -140,6 +151,26 @@ describe("storeFailedTranscription", () => {
     expect(getAppState().transcriptions.transcriptionIds).toHaveLength(1);
     expect(getAppState().transcriptions.transcriptionIds[0]).not.toBe("old");
   });
+
+  it("skips pruning a failed dictation while preferences are unknown", async () => {
+    setAppState({
+      ...INITIAL_APP_STATE,
+      userPrefs: null,
+      transcriptionById: {
+        old: transcription("old", FAILED_TRANSCRIPT_PLACEHOLDER),
+      },
+      transcriptions: {
+        ...INITIAL_APP_STATE.transcriptions,
+        transcriptionIds: ["old"],
+      },
+    });
+
+    const result = await storeFailedTranscription(AUDIO, FAILED_RESULT);
+
+    expect(result).toBe("saved");
+    expect(mocks.pruneTranscriptions).not.toHaveBeenCalled();
+    expect(getAppState().transcriptionById.old).toBeDefined();
+  });
 });
 
 describe("storeTranscription", () => {
@@ -150,12 +181,13 @@ describe("storeTranscription", () => {
       async (transcription: Transcription) => transcription,
     );
     mocks.pruneTranscriptions.mockResolvedValue([]);
-    setAppState({ ...INITIAL_APP_STATE });
+    setAppState({ ...INITIAL_APP_STATE, userPrefs: loadedPrefs() });
   });
 
   it("prunes old transcriptions after saving a successful dictation", async () => {
     setAppState({
       ...INITIAL_APP_STATE,
+      userPrefs: loadedPrefs(),
       transcriptionById: { old: transcription("old") },
       transcriptions: {
         ...INITIAL_APP_STATE.transcriptions,
@@ -186,7 +218,7 @@ describe("storeTranscription", () => {
   it("prunes to the configured history retention limit", async () => {
     setAppState({
       ...INITIAL_APP_STATE,
-      userPrefs: { historyRetentionLimit: 5 } as unknown as UserPreferences,
+      userPrefs: loadedPrefs({ historyRetentionLimit: 5 }),
     });
 
     await storeTranscription({
@@ -200,5 +232,31 @@ describe("storeTranscription", () => {
     });
 
     expect(mocks.pruneTranscriptions).toHaveBeenCalledWith(5);
+  });
+
+  it("skips pruning while preferences are unknown", async () => {
+    setAppState({
+      ...INITIAL_APP_STATE,
+      userPrefs: null,
+      transcriptionById: { old: transcription("old") },
+      transcriptions: {
+        ...INITIAL_APP_STATE.transcriptions,
+        transcriptionIds: ["old"],
+      },
+    });
+
+    const result = await storeTranscription({
+      audio: AUDIO,
+      rawTranscript: "hello",
+      sanitizedTranscript: "hello",
+      transcript: "hello",
+      transcriptionMetadata: {},
+      postProcessMetadata: {},
+      warnings: [],
+    });
+
+    expect(result.transcription).not.toBeNull();
+    expect(mocks.pruneTranscriptions).not.toHaveBeenCalled();
+    expect(getAppState().transcriptionById.old).toBeDefined();
   });
 });

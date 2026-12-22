@@ -175,6 +175,9 @@ describe("pruneTranscriptions", () => {
     const base = transcription("base");
     setAppState({
       ...INITIAL_APP_STATE,
+      userPrefs: {
+        historyRetentionLimit: 20,
+      } as unknown as UserPreferences,
       transcriptionById: {
         a: { ...base, id: "a" },
         b: { ...base, id: "b" },
@@ -211,6 +214,35 @@ describe("pruneTranscriptions", () => {
 
     await pruneTranscriptions(5000);
     expect(mocks.pruneTranscriptions).toHaveBeenLastCalledWith(1000);
+  });
+
+  it("skips pruning when preferences are unknown", async () => {
+    setAppState({
+      ...getAppState(),
+      userPrefs: null,
+    });
+
+    await expect(pruneTranscriptions()).resolves.toEqual([]);
+
+    expect(mocks.pruneTranscriptions).not.toHaveBeenCalled();
+    expect(Object.keys(getAppState().transcriptionById)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("still prunes with an explicit max count while preferences are unknown", async () => {
+    setAppState({
+      ...getAppState(),
+      userPrefs: null,
+    });
+    mocks.pruneTranscriptions.mockResolvedValue(["a"]);
+
+    await expect(pruneTranscriptions(5)).resolves.toEqual(["a"]);
+
+    expect(mocks.pruneTranscriptions).toHaveBeenCalledWith(5);
+    expect(getAppState().transcriptions.transcriptionIds).toEqual(["b", "c"]);
   });
 
   it("logs and returns an empty list when pruning fails", async () => {

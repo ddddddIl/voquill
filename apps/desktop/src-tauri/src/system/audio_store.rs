@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use tauri::Manager;
 
@@ -94,21 +94,57 @@ pub fn save_transcription_audio(
     })
 }
 
-pub fn delete_audio_file(app: &tauri::AppHandle, file_path: &Path) -> io::Result<()> {
-    let audio_dir = audio_dir(app)?;
+fn normalize_lexical(path: &Path) -> Option<PathBuf> {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => return None,
+            Component::CurDir => {}
+            component => normalized.push(component.as_os_str()),
+        }
+    }
+    Some(normalized)
+}
 
-    if !file_path.starts_with(&audio_dir) {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Refusing to delete audio outside of managed directory",
-        ));
+fn audio_path_denied() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "Refusing to access audio outside of managed directory",
+    )
+}
+
+pub fn resolve_managed_audio_path(audio_dir: &Path, file_path: &Path) -> io::Result<PathBuf> {
+    let normalized_file = normalize_lexical(file_path).ok_or_else(audio_path_denied)?;
+
+    if normalized_file.exists() {
+        let canonical_dir = fs::canonicalize(audio_dir)?;
+        let canonical_file = fs::canonicalize(&normalized_file)?;
+        if !canonical_file.starts_with(&canonical_dir) || canonical_file == canonical_dir {
+            return Err(audio_path_denied());
+        }
+        return Ok(canonical_file);
     }
 
-    match fs::remove_file(file_path) {
+    let normalized_dir = normalize_lexical(audio_dir).ok_or_else(audio_path_denied)?;
+    if !normalized_file.starts_with(&normalized_dir) || normalized_file == normalized_dir {
+        return Err(audio_path_denied());
+    }
+    Ok(normalized_file)
+}
+
+pub fn delete_audio_file_in_dir(audio_dir: &Path, file_path: &Path) -> io::Result<()> {
+    let resolved = resolve_managed_audio_path(audio_dir, file_path)?;
+
+    match fs::remove_file(&resolved) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(err),
     }
+}
+
+pub fn delete_audio_file(app: &tauri::AppHandle, file_path: &Path) -> io::Result<()> {
+    let audio_dir = audio_dir(app)?;
+    delete_audio_file_in_dir(&audio_dir, file_path)
 }
 
 pub fn load_audio_samples(path: &Path) -> io::Result<(Vec<f32>, u32)> {
@@ -265,4 +301,69 @@ pub fn load_audio_samples(path: &Path) -> io::Result<(Vec<f32>, u32)> {
     }
 
     Ok((samples, spec.sample_rate))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_root(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "voquill-audio-store-{}-{}-{name}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn delete_refuses_parent_dir_traversal_outside_managed_directory() {
+        let root = temp_root("traversal");
+        let audio_dir = root.join("transcription-audio");
+        let outside_dir = root.join("outside");
+        fs::create_dir_all(&audio_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+        let victim = outside_dir.join("victim.wav");
+        fs::write(&victim, b"keep me").unwrap();
+
+        let traversal = audio_dir.join("..").join("outside").join("victim.wav");
+        let err = delete_audio_file_in_dir(&audio_dir, &traversal).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(victim.exists());
+
+        let direct = resolve_managed_audio_path(&audio_dir, &victim).unwrap_err();
+        assert_eq!(direct.kind(), io::ErrorKind::PermissionDenied);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn delete_removes_managed_audio_and_ignores_missing_files() {
+        let root = temp_root("managed");
+        let audio_dir = root.join("transcription-audio");
+        fs::create_dir_all(&audio_dir).unwrap();
+        let managed = audio_dir.join("clip.wav");
+        fs::write(&managed, b"audio").unwrap();
+
+        delete_audio_file_in_dir(&audio_dir, &managed).unwrap();
+        assert!(!managed.exists());
+
+        delete_audio_file_in_dir(&audio_dir, &managed).unwrap();
+
+        let nested = audio_dir.join("..").join("clip.wav");
+        assert_eq!(
+            delete_audio_file_in_dir(&audio_dir, &nested)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

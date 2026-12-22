@@ -1,5 +1,5 @@
 use std::convert::TryInto;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -372,29 +372,33 @@ pub struct TranscriptionAudioData {
     pub sample_rate: u32,
 }
 
-async fn delete_audio_entries(
-    app: AppHandle,
-    entries: Vec<(String, String)>,
-) -> Result<Vec<String>, String> {
+async fn delete_audio_entries(app: AppHandle, entries: Vec<(String, String)>) {
     if entries.is_empty() {
-        return Ok(Vec::new());
+        return;
     }
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut removed = Vec::new();
+    if let Err(err) = tauri::async_runtime::spawn_blocking(move || {
         for (id, path) in entries {
-            if !path.is_empty() {
-                let file_path = PathBuf::from(&path);
-                if let Err(err) = crate::system::audio_store::delete_audio_file(&app, &file_path) {
-                    log::error!("Failed to delete audio file for transcription {id}: {err}");
-                }
+            if path.is_empty() {
+                continue;
             }
-            removed.push(id);
+            let file_path = PathBuf::from(&path);
+            if let Err(err) = crate::system::audio_store::delete_audio_file(&app, &file_path) {
+                log::error!("Failed to delete audio file for transcription {id}: {err}");
+            }
         }
-        removed
     })
     .await
-    .map_err(|err| err.to_string())
+    {
+        log::error!("Failed to run audio cleanup task: {err}");
+    }
+}
+
+fn ensure_managed_audio_path(app: &AppHandle, file_path: &Path) -> Result<(), String> {
+    let audio_dir = crate::system::audio_store::audio_dir(app).map_err(|err| err.to_string())?;
+    crate::system::audio_store::resolve_managed_audio_path(&audio_dir, file_path)
+        .map(|_| ())
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -727,9 +731,14 @@ pub async fn remote_sender_pair_with_receiver(
 #[tauri::command]
 #[specta::specta]
 pub async fn transcription_create(
+    app: AppHandle,
     transcription: crate::domain::Transcription,
     database: State<'_, crate::state::OptionKeyDatabase>,
 ) -> Result<crate::domain::Transcription, String> {
+    if let Some(audio) = transcription.audio.as_ref() {
+        ensure_managed_audio_path(&app, Path::new(&audio.file_path))?;
+    }
+
     crate::db::transcription_queries::insert_transcription(database.pool(), &transcription)
         .await
         .map_err(|err| err.to_string())
@@ -757,25 +766,18 @@ pub async fn transcription_delete(
     id: String,
     database: State<'_, crate::state::OptionKeyDatabase>,
 ) -> Result<(), String> {
-    let pool = database.pool();
-
-    let audio_path: Option<String> = sqlx::query_scalar(
-        "SELECT audio_path
-         FROM transcriptions
-         WHERE id = ?1",
+    let audio_path = crate::db::transcription_queries::delete_transcription(
+        database.pool(),
+        &id,
     )
-    .bind(&id)
-    .fetch_optional(&pool)
     .await
     .map_err(|err| err.to_string())?;
 
-    if let Some(path) = audio_path {
-        delete_audio_entries(app.clone(), vec![(id.clone(), path)]).await?;
+    if let Some(path) = audio_path.filter(|path| !path.is_empty()) {
+        delete_audio_entries(app, vec![(id, path)]).await;
     }
 
-    crate::db::transcription_queries::delete_transcription(pool, &id)
-        .await
-        .map_err(|err| err.to_string())
+    Ok(())
 }
 
 #[tauri::command]
@@ -785,6 +787,7 @@ pub async fn transcription_prune(
     max_count: u32,
     database: State<'_, crate::state::OptionKeyDatabase>,
 ) -> Result<Vec<String>, String> {
+    let max_count = crate::db::transcription_queries::clamp_prune_max_count(max_count);
     let pool = database.pool();
     let stale = crate::db::transcription_queries::fetch_prunable_transcriptions(
         pool.clone(),
@@ -806,15 +809,12 @@ pub async fn transcription_prune(
                 .map(|path| (id.clone(), path.clone()))
         })
         .collect();
-
-    if !audio_entries.is_empty() {
-        delete_audio_entries(app, audio_entries).await?;
-    }
-
     let ids: Vec<String> = stale.into_iter().map(|(id, _)| id).collect();
+
     crate::db::transcription_queries::delete_transcriptions(pool, &ids)
         .await
         .map_err(|err| err.to_string())?;
+    delete_audio_entries(app, audio_entries).await;
 
     Ok(ids)
 }
@@ -822,9 +822,14 @@ pub async fn transcription_prune(
 #[tauri::command]
 #[specta::specta]
 pub async fn transcription_update(
+    app: AppHandle,
     transcription: crate::domain::Transcription,
     database: State<'_, crate::state::OptionKeyDatabase>,
 ) -> Result<crate::domain::Transcription, String> {
+    if let Some(audio) = transcription.audio.as_ref() {
+        ensure_managed_audio_path(&app, Path::new(&audio.file_path))?;
+    }
+
     crate::db::transcription_queries::update_transcription(database.pool(), &transcription)
         .await
         .map_err(|err| err.to_string())
@@ -853,11 +858,9 @@ pub async fn transcription_audio_load(
         .ok_or_else(|| "No audio snapshot available for this transcription".to_string())?;
 
     let audio_dir = crate::system::audio_store::audio_dir(&app).map_err(|err| err.to_string())?;
-    let audio_path_buf = PathBuf::from(&audio_path);
-
-    if !audio_path_buf.starts_with(&audio_dir) {
-        return Err("Audio snapshot path is outside the managed directory".to_string());
-    }
+    let audio_path_buf =
+        crate::system::audio_store::resolve_managed_audio_path(&audio_dir, Path::new(&audio_path))
+            .map_err(|err| err.to_string())?;
 
     let (samples, sample_rate) = tauri::async_runtime::spawn_blocking(move || {
         crate::system::audio_store::load_audio_samples(&audio_path_buf)
@@ -935,13 +938,17 @@ pub async fn export_transcription(
         }
 
         if let Some(ref audio_path_str) = audio_path {
-            let audio_path_buf = PathBuf::from(audio_path_str);
-            if audio_path_buf.starts_with(&audio_dir) && audio_path_buf.exists() {
-                let audio_data = std::fs::read(&audio_path_buf)
-                    .map_err(|err| format!("Failed to read audio: {err}"))?;
-                zip.start_file("audio.wav", options)
-                    .map_err(|err| err.to_string())?;
-                zip.write_all(&audio_data).map_err(|err| err.to_string())?;
+            if let Ok(audio_path_buf) = crate::system::audio_store::resolve_managed_audio_path(
+                &audio_dir,
+                Path::new(audio_path_str),
+            ) {
+                if audio_path_buf.exists() {
+                    let audio_data = std::fs::read(&audio_path_buf)
+                        .map_err(|err| format!("Failed to read audio: {err}"))?;
+                    zip.start_file("audio.wav", options)
+                        .map_err(|err| err.to_string())?;
+                    zip.write_all(&audio_data).map_err(|err| err.to_string())?;
+                }
             }
         }
 

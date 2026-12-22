@@ -25,3 +25,16 @@ export const getEffectiveHistoryRetentionLimit = (
 ): number => {
   return normalizeHistoryRetentionLimit(preferences?.historyRetentionLimit);
 };
+
+export const resolveHistoryRetentionLimit = (
+  preferences:
+    | Pick<UserPreferences, "historyRetentionLimit">
+    | null
+    | undefined,
+): number | null => {
+  if (!preferences) {
+    return null;
+  }
+
+  return normalizeHistoryRetentionLimit(preferences.historyRetentionLimit);
+};

@@ -7,6 +7,7 @@ import { getAppState, produceAppState } from "../store";
 import {
   getEffectiveHistoryRetentionLimit,
   normalizeHistoryRetentionLimit,
+  resolveHistoryRetentionLimit,
 } from "../utils/history-retention.utils";
 import {
   applyReplacements,
@@ -30,8 +31,11 @@ export const pruneTranscriptions = async (
   try {
     const limit =
       maxCount === undefined
-        ? getCurrentHistoryRetentionLimit()
+        ? resolveHistoryRetentionLimit(getMyUserPreferences(getAppState()))
         : normalizeHistoryRetentionLimit(maxCount);
+    if (limit === null) {
+      return [];
+    }
     const deletedIds = await getTranscriptionRepo().pruneTranscriptions(limit);
     if (deletedIds.length === 0) {
       return [];
