@@ -442,6 +442,108 @@ describe("openrouterTranscribeAudio", () => {
     expect((error as Error).message).toMatch(/429.*rate limited/);
   });
 
+  it("adds a friendly hint for 402 in-flight budget exhaustion", async () => {
+    const errorText = JSON.stringify({
+      error: {
+        message:
+          "This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.",
+        code: 402,
+        metadata: {
+          reason: "in_flight_budget_exhausted",
+          limit_source: "openrouter_in_flight_budget",
+        },
+      },
+    });
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response(errorText, {
+        status: 402,
+        statusText: "Payment Required",
+        headers: { "Retry-After": "120" },
+      }),
+    );
+
+    const error = await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(OpenRouterHttpError);
+    expect((error as OpenRouterHttpError).status).toBe(402);
+    expect((error as OpenRouterHttpError).retryAfterMs).toBe(
+      OPENROUTER_MAX_RETRY_AFTER_MS,
+    );
+    const message = (error as Error).message;
+    expect(message).toContain(
+      `OpenRouter transcription failed (402): ${errorText}`,
+    );
+    expect(message).toContain(
+      "Your available credits are currently held by requests that haven't finished yet. Wait for them to finish and try again, or add credits to raise your limit.",
+    );
+  });
+
+  it("supports a top-level metadata reason for the 402 in-flight hint", async () => {
+    const errorText = JSON.stringify({
+      metadata: { reason: "in_flight_budget_exhausted" },
+    });
+    const customFetch = vi.fn().mockResolvedValue(
+      new Response(errorText, {
+        status: 402,
+        statusText: "Payment Required",
+        headers: { "Retry-After": "30" },
+      }),
+    );
+
+    const error = await openrouterTranscribeAudio({
+      apiKey: "key",
+      blob: audioBuffer([1]),
+      ext: "wav",
+      customFetch,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(OpenRouterHttpError);
+    expect((error as OpenRouterHttpError).status).toBe(402);
+    expect((error as OpenRouterHttpError).retryAfterMs).toBe(30_000);
+    const message = (error as Error).message;
+    expect(message).toContain(
+      `OpenRouter transcription failed (402): ${errorText}`,
+    );
+    expect(message).toContain(
+      "Your available credits are currently held by requests that haven't finished yet.",
+    );
+  });
+
+  it("keeps the original message for other 402 errors", async () => {
+    for (const errorText of [
+      JSON.stringify({ error: { message: "Insufficient credits", code: 402 } }),
+      "plain text error",
+    ]) {
+      const customFetch = vi.fn().mockResolvedValue(
+        new Response(errorText, {
+          status: 402,
+          statusText: "Payment Required",
+        }),
+      );
+
+      const error = await openrouterTranscribeAudio({
+        apiKey: "key",
+        blob: audioBuffer([1]),
+        ext: "wav",
+        customFetch,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(OpenRouterHttpError);
+      expect((error as OpenRouterHttpError).status).toBe(402);
+      expect((error as Error).message).toBe(
+        `OpenRouter transcription failed (402): ${errorText}`,
+      );
+      expect((error as Error).message).not.toContain(
+        "credits are currently held",
+      );
+    }
+  });
+
   it("parses Retry-After HTTP dates and caps retryAfterMs", async () => {
     const baseTime = Date.parse("2026-01-01T00:00:00.000Z");
     const future = new Date(baseTime + 15_000).toUTCString();
